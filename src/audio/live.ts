@@ -65,6 +65,10 @@ export class LiveAudio {
   autoOffset = 0;
   onEnded?: () => void;
   onTrack?: (title: string) => void;
+  /** called whenever a new analyzer starts (new source): the place to attach a beat model */
+  onAnalyzer?: (analyzer: MusicAnalyzer, sampleRate: number) => void;
+  /** called when the source goes away */
+  onDetach?: () => void;
 
   private async ensureContext() {
     if (!this.ctx) {
@@ -90,6 +94,7 @@ export class LiveAudio {
     this.src = node;
     this.analyzer = new MusicAnalyzer(ctx.sampleRate);
     this.rate = ctx.sampleRate;
+    this.onAnalyzer?.(this.analyzer, this.rate);
     this.tap = new AudioWorkletNode(ctx, 'pcm-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
     this.tap.port.onmessage = (e) => this.onChunk(e.data.l, e.data.r);
     this.sink = ctx.createGain();
@@ -124,6 +129,7 @@ export class LiveAudio {
       URL.revokeObjectURL(this.media.src);
       this.media = null;
     }
+    if (this.kind !== 'none') this.onDetach?.();
     this.kind = 'none';
   }
 
@@ -180,6 +186,7 @@ export class LiveAudio {
     this.label = t('시스템 오디오');
     this.rate = res.sampleRate;
     this.analyzer = new MusicAnalyzer(res.sampleRate);
+    this.onAnalyzer?.(this.analyzer, res.sampleRate);
     this.autoOffset = 0.02; // Core Audio tap: very little capture latency
   }
 
@@ -269,6 +276,11 @@ export class LiveAudio {
 
   set volume(v: number) {
     if (this.media) this.media.volume = Math.max(0, Math.min(1, v));
+  }
+
+  /** sample rate of the audio being analysed */
+  get sampleRate() {
+    return this.rate;
   }
 
   get active() {

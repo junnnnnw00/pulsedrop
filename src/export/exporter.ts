@@ -3,6 +3,7 @@ import {
   canEncodeAudio, canEncodeVideo, QUALITY_HIGH, QUALITY_VERY_HIGH,
 } from 'mediabunny';
 import { t } from '../i18n';
+import { nn } from '../audio/nn';
 import { analyzeTrack, type TrackAnalysis } from '../audio/offline';
 import { MusicAnalyzer, type LevelsMode } from '../audio/music';
 import { Engine, type Prepared } from '../engine/engine';
@@ -193,7 +194,15 @@ export async function exportVideo(
   if (signal.aborted) throw new DOMException('cancelled', 'AbortError');
 
   // ---------- analyze ----------
-  const analysis = await analyzeTrack(mono, sr, (p) => onProgress({ phase: 'analyze', p }));
+  // Beat This! hears the whole track first when its model files are available; otherwise the built-in tracker does
+  let learned: { beatAct: Float32Array; downAct: Float32Array } | undefined;
+  try {
+    await nn.load();
+    learned = await nn.analyze(mono, sr, (p) => onProgress({ phase: 'analyze', p: 0.6 * p }));
+  } catch {
+    learned = undefined;
+  }
+  const analysis = await analyzeTrack(mono, sr, (p) => onProgress({ phase: 'analyze', p: learned ? 0.6 + 0.4 * p : p }), learned);
   const plan = planTimeline(analysis, lib, o);
   const drops = plan.filter((e) => e.reason === 'drop').map((e) => e.t);
 

@@ -104,6 +104,10 @@ export class LiveBeatTracker {
   private odf: Float32Array;
   private low: Float32Array;
   private high: Float32Array;
+  private acc: Float32Array;
+  private dn: Float32Array;
+  /** true when the pulse comes from a learned model: its tempo level is taken as given */
+  learned = false;
   private idx = 0;
   private filled = 0;
   private hopsSinceUpdate = 0;
@@ -120,7 +124,7 @@ export class LiveBeatTracker {
 
   // half-pulse slots → meter and bar line (see meter.ts)
   private slotT = new Float64Array(SLOT_RING);
-  private slots: SlotFeatures = { n: 0, onset: new Float32Array(SLOT_RING), low: new Float32Array(SLOT_RING), high: new Float32Array(SLOT_RING), chroma: new Float32Array(SLOT_RING * 12) };
+  private slots: SlotFeatures = { n: 0, onset: new Float32Array(SLOT_RING), low: new Float32Array(SLOT_RING), high: new Float32Array(SLOT_RING), chroma: new Float32Array(SLOT_RING * 12), down: new Float32Array(SLOT_RING) };
   private chromaAcc = new Float32Array(12);
   private lastSlotTime = -1e9;
   private slotsSinceMeter = 0;
@@ -146,6 +150,8 @@ export class LiveBeatTracker {
     this.odf = new Float32Array(this.len);
     this.low = new Float32Array(this.len);
     this.high = new Float32Array(this.len);
+    this.acc = new Float32Array(this.len);
+    this.dn = new Float32Array(this.len);
   }
 
   /** "4/4", "3/4", "7/8" … relative to the tracked pulse */
@@ -154,12 +160,18 @@ export class LiveBeatTracker {
   }
 
   /** odf: onset strength for this hop; low: low-band onset strength; t: stream time of hop end */
-  push(odf: number, low: number, t: number, chroma?: Float32Array, high = 0) {
+  /**
+   * odf: what the tempo and phase are read from (onset strength, or a learned beat activation);
+   * accent: onset strength for the accent pattern (defaults to odf); down: learned downbeat activation
+   */
+  push(odf: number, low: number, t: number, chroma?: Float32Array, high = 0, accent = odf, down = 0) {
     this.now = t;
     if (chroma) for (let i = 0; i < 12; i++) this.chromaAcc[i] += chroma[i];
     this.odf[this.idx] = odf;
     this.low[this.idx] = low;
     this.high[this.idx] = high;
+    this.acc[this.idx] = accent;
+    this.dn[this.idx] = down;
     this.idx = (this.idx + 1) % this.len;
     this.filled = Math.min(this.len, this.filled + 1);
 
@@ -194,13 +206,14 @@ export class LiveBeatTracker {
   private ringSlots(count: number): { f: SlotFeatures; t0: number } {
     // unroll the last `count` slots into contiguous arrays
     const n = Math.min(count, this.slots.n, SLOT_RING);
-    const f: SlotFeatures = { n, onset: new Float32Array(n), low: new Float32Array(n), high: new Float32Array(n), chroma: new Float32Array(n * 12) };
+    const f: SlotFeatures = { n, onset: new Float32Array(n), low: new Float32Array(n), high: new Float32Array(n), chroma: new Float32Array(n * 12), down: new Float32Array(n) };
     const start = this.slots.n - n;
     for (let i = 0; i < n; i++) {
       const r = (start + i) % SLOT_RING;
       f.onset[i] = this.slots.onset[r];
       f.low[i] = this.slots.low[r];
       f.high[i] = this.slots.high[r];
+      f.down![i] = this.slots.down![r];
       for (let q = 0; q < 12; q++) f.chroma[i * 12 + q] = this.slots.chroma[r * 12 + q];
     }
     return { f, t0: start };
@@ -210,18 +223,20 @@ export class LiveBeatTracker {
     const r = this.slots.n % SLOT_RING;
     const w = Math.max(1, Math.round(this.period / 8 / this.hopSec));
     const back = Math.round((this.now - slotTime) / this.hopSec);
-    let mo = 0, ml = 0, mh = 0;
+    let mo = 0, ml = 0, mh = 0, md = 0;
     for (let d = -w; d <= w; d++) {
       const b = back + d;
       if (b < 0 || b >= this.filled) continue;
       const i = (((this.idx - 1 - b) % this.len) + this.len) % this.len;
-      if (this.odf[i] > mo) mo = this.odf[i];
+      if (this.acc[i] > mo) mo = this.acc[i];
+      if (this.dn[i] > md) md = this.dn[i];
       if (this.low[i] > ml) ml = this.low[i];
       if (this.high[i] > mh) mh = this.high[i];
     }
     this.slots.onset[r] = mo;
     this.slots.low[r] = ml;
     this.slots.high[r] = mh;
+    this.slots.down![r] = md;
     // chroma accumulated since the previous slot closed describes the interval that *ended* here,
     // i.e. it belongs to the previous slot
     if (this.slots.n > 0) {
@@ -244,7 +259,7 @@ export class LiveBeatTracker {
    * the pulse itself (a fast waltz, drum'n'bass), tap at twice the rate.
    */
   private checkLevel(f: SlotFeatures) {
-    if (this.bpm <= 0 || this.bpm >= 82) {
+    if (this.learned || this.bpm <= 0 || this.bpm >= 82) {
       this.doubleCount = 0;
       return;
     }

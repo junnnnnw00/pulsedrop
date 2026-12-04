@@ -44,6 +44,13 @@ export interface MusicEvent {
   label?: string;
 }
 
+/** what MusicAnalyzer needs from a streaming beat model (see beatlive.ts) */
+export interface LiveBeatModel {
+  push(mono: Float32Array): void;
+  onFrame?: (t: number, beatLogit: number, downbeatLogit: number) => void;
+}
+const FEAT_RING = 256;
+
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const ema = (prev: number, x: number, dt: number, tau: number) => prev + (1 - Math.exp(-dt / tau)) * (x - prev);
 const smoothstep = (a: number, b: number, x: number) => {
@@ -58,7 +65,7 @@ const smoothstep = (a: number, b: number, x: number) => {
 export class MusicAnalyzer {
   readonly hop: HopAnalyzer;
   readonly levels: MilkdropLevels;
-  readonly tracker: LiveBeatTracker;
+  tracker: LiveBeatTracker;
   beatSource: BeatSource;
   readonly hopSec: number;
   readonly winDelay: number;
@@ -106,6 +113,19 @@ export class MusicAnalyzer {
   private noveltyPrev = 0;
   private now = 0;
 
+  // ----- learned beat model (optional) -----
+  private nn: LiveBeatModel | null = null;
+  private nnLastT = -1;
+  private nnEnv = 0;
+  private nnEnvT = 0;
+  private nnChroma = new Float32Array(12);
+  private featN = 0;
+  private featT = new Float64Array(FEAT_RING);
+  private featOdf = new Float32Array(FEAT_RING);
+  private featLow = new Float32Array(FEAT_RING);
+  private featHigh = new Float32Array(FEAT_RING);
+  private featChroma = new Float32Array(FEAT_RING * 12);
+
   // ----- bar-level memory: section changes the fast detectors miss, and sections that come back -----
   private static readonly T = 4 + NUM_LOG_BANDS;
   private barPw = 0;
@@ -141,12 +161,60 @@ export class MusicAnalyzer {
     this.beatSource = this.tracker;
   }
 
+  /** true while a learned model drives the beat clock */
+  get learned() {
+    return !!this.nn;
+  }
+
   get time() {
     return this.hop.time;
   }
 
   push(mono: Float32Array) {
     this.hop.push(mono, (f) => this.process(f));
+    this.nn?.push(mono);
+  }
+
+  /**
+   * Let a learned streaming model (Beat This! Live) drive the beat clock. Its beat activation replaces
+   * the onset function for tempo and phase, its downbeat activation leads the bar-line decision, and
+   * the accent, low-end and harmony features keep describing the meter. Pass null to go back.
+   */
+  useLiveModel(nn: LiveBeatModel | null) {
+    if (this.nn) this.nn.onFrame = undefined;
+    this.nn = nn;
+    this.tracker = new LiveBeatTracker(nn ? 1 / 50 : this.hopSec);
+    this.tracker.learned = !!nn;
+    this.beatSource = this.tracker;
+    this.lastDownIndex = -1;
+    this.nnLastT = -1;
+    if (nn) nn.onFrame = (t, beat, down) => this.onModelFrame(t, beat, down);
+  }
+
+  private onModelFrame(t: number, beatLogit: number, downLogit: number) {
+    // hop features that arrived since the previous model frame
+    let low = 0, high = 0, odf = 0, cnt = 0;
+    const chroma = this.nnChroma;
+    chroma.fill(0);
+    const n = Math.min(this.featN, FEAT_RING);
+    for (let i = 1; i <= n; i++) {
+      const r = (((this.featN - i) % FEAT_RING) + FEAT_RING) % FEAT_RING;
+      const ft = this.featT[r];
+      if (ft <= this.nnLastT) break;
+      if (ft > t) continue;
+      low = Math.max(low, this.featLow[r]);
+      high = Math.max(high, this.featHigh[r]);
+      odf = Math.max(odf, this.featOdf[r]);
+      for (let q = 0; q < 12; q++) chroma[q] += this.featChroma[r * 12 + q];
+      cnt++;
+    }
+    this.nnLastT = t;
+    const sig = (x: number) => 1 / (1 + Math.exp(-x));
+    const act = sig(beatLogit);
+    // envelope of the raw activation: what the visuals pulse on when the clock has no steady tempo to predict from
+    this.nnEnv = Math.max(act, this.nnEnv * Math.exp(-(t - this.nnEnvT) / 0.09));
+    this.nnEnvT = t;
+    this.tracker.push(act, low, t, cnt ? chroma : undefined, high, odf, sig(downLogit));
   }
 
   private process(f: HopFrame) {
@@ -164,7 +232,15 @@ export class MusicAnalyzer {
     // onsets peak when they reach the centre of the analysis window → report beat times there
     this.highMean = ema(this.highMean, f.fluxHigh, dt, 0.5);
     const high = Math.max(0, f.fluxHigh - this.highMean);
-    this.tracker.push(odf, low, t - this.winDelay, f.chroma, high);
+    if (this.nn) {
+      // a learned model supplies the beat activation, a little later: keep this hop's features until then
+      const r = this.featN++ % FEAT_RING;
+      this.featT[r] = t - this.winDelay;
+      this.featOdf[r] = odf;
+      this.featLow[r] = low;
+      this.featHigh[r] = high;
+      this.featChroma.set(f.chroma, r * 12);
+    } else this.tracker.push(odf, low, t - this.winDelay, f.chroma, high);
 
     // peak picking (one hop delay)
     const dev = this.oPrev - this.oMean;
@@ -271,7 +347,9 @@ export class MusicAnalyzer {
     const period = bs.bpm > 0 ? 60 / bs.bpm : 0.5;
     const tau = Math.min(0.13, 0.28 * period);
     const predicted = bs.bpm > 0 && ph.since >= 0 ? Math.exp(-ph.since / tau) : 0;
-    const beatPulse = c * predicted + (1 - c) * L.env[0];
+    // no confident clock: follow the beats as they are heard (the model's activation, or the low-end onsets)
+    const heard = this.nn ? this.nnEnv * Math.exp(-Math.max(0, t - this.nnEnvT) / 0.09) : L.env[0];
+    const beatPulse = c * predicted + (1 - c) * heard;
     const flash = this.flash * Math.exp(-Math.max(0, t - this.flashT) / 0.35);
 
     const enhanced = mode === 'enhanced';

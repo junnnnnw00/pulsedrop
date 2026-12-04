@@ -26,6 +26,8 @@ export interface SlotFeatures {
   high: Float32Array;
   /** mean chroma of the interval [slot i, slot i+1), n × 12 */
   chroma: Float32Array;
+  /** downbeat activation from a learned model at each half-pulse (0..1), when one is running */
+  down?: Float32Array;
 }
 
 export interface MeterEstimate {
@@ -125,13 +127,16 @@ export function lagSimilarity(f: SlotFeatures, from = 0, to = f.n, maxLag = 42) 
   const cs = Math.sqrt(cv / Math.max(1, cnt)) || 1;
   // where the harmony *changes* is periodic too (a chord per bar → a peak every bar)
   const rH = autocorr(zscore(chromaChange(f, from, to), n), n, maxLag);
+  // a learned downbeat activation, when there is one, is the best single cue for the bar length
+  const hasDown = !!f.down && f.down.subarray(from, to).some((v) => v > 0.05);
+  const rD = hasDown ? autocorr(zscore(f.down!.subarray(from, to), n), n, maxLag) : null;
   const r = new Float32Array(maxLag + 1);
   for (let L = 1; L <= maxLag; L++) {
-    r[L] = 0.25 * rO[L] + 0.2 * rL[L] + 0.2 * rT[L] + 0.35 * rH[L] + 0.1 * Math.max(-2, Math.min(2, (rC[L] - cm) / cs));
+    r[L] = (rD ? 0.3 * rD[L] : 0) + 0.25 * rO[L] + 0.2 * rL[L] + 0.2 * rT[L] + 0.35 * rH[L] + 0.1 * Math.max(-2, Math.min(2, (rC[L] - cm) / cs));
   }
   // rhythm only (accents and where chords change, not which notes sound): decides between a bar and its double
   const rr = new Float32Array(maxLag + 1);
-  for (let L = 1; L <= maxLag; L++) rr[L] = 0.35 * rO[L] + 0.3 * rT[L] + 0.35 * rH[L];
+  for (let L = 1; L <= maxLag; L++) rr[L] = 0.35 * rO[L] + 0.3 * rT[L] + 0.35 * rH[L] + (rD ? 0.3 * rD[L] : 0);
   return { r, rr, maxLag };
 }
 
@@ -250,12 +255,14 @@ export function layoutBars(f: SlotFeatures, h: number, from = 0, to = f.n, slotS
   const zl = zscore(f.low.subarray(from, to), n);
   const chg = chromaChange(f, from, to);
   const zc = zscore(chg, n);
-  const acc = new Float32Array(h), lowP = new Float32Array(h), chP = new Float32Array(h), cnt = new Float32Array(h);
+  const zd = f.down ? zscore(f.down.subarray(from, to), n) : null;
+  const acc = new Float32Array(h), lowP = new Float32Array(h), chP = new Float32Array(h), cnt = new Float32Array(h), dnP = new Float32Array(h);
   for (let i = 0; i < n; i++) {
     const p = (from + i) % h;
     acc[p] += Math.max(-2, Math.min(3, zo[i]));
     lowP[p] += Math.max(-2, Math.min(3, zl[i]));
     chP[p] += Math.max(-2, Math.min(3, zc[i]));
+    if (zd) dnP[p] += Math.max(-2, Math.min(4, zd[i]));
     cnt[p]++;
   }
   let offset = 0, bestS = -Infinity;
@@ -264,7 +271,7 @@ export function layoutBars(f: SlotFeatures, h: number, from = 0, to = f.n, slotS
     acc[p] /= c;
     lowP[p] /= c;
     chP[p] /= c;
-    const s = 1.0 * chP[p] + 0.6 * lowP[p] + 0.3 * acc[p];
+    const s = 1.0 * chP[p] + 0.6 * lowP[p] + 0.3 * acc[p] + 2.5 * (dnP[p] / c);
     if (s > bestS) {
       bestS = s;
       offset = p;

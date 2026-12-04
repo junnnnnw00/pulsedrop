@@ -40,6 +40,8 @@ export interface TrackAnalysis {
   /** most common meter of the track */
   meter: string;
   meterConfidence: number;
+  /** 'beat-this' when a learned model supplied the beats, otherwise 'dsp' */
+  beatSource: 'beat-this' | 'dsp';
   /** onset strength halfway between pulses relative to on the pulse (before any doubling) */
   offbeat: number;
   sections: Section[];
@@ -50,7 +52,14 @@ export interface TrackAnalysis {
 export async function analyzeTrack(
   mono: Float32Array,
   sampleRate: number,
-  onProgress?: (p: number) => void
+  onProgress?: (p: number) => void,
+  /**
+   * Activations from a learned model (Beat This!), 50 per second. They take the place of the onset
+   * function: tempo, the beat grid and the bar line are then read from what the network heard, with
+   * the same regularising steps as before (the raw peaks of the small model skip beats and change
+   * metrical level mid-song too often to be used as they are).
+   */
+  learned?: { beatAct: Float32Array; downAct: Float32Array }
 ): Promise<TrackAnalysis> {
   const an = new MusicAnalyzer(sampleRate);
   const hopSec = an.hopSec;
@@ -85,12 +94,30 @@ export async function analyzeTrack(
   const n = h;
   const duration = mono.length / sampleRate;
 
+  // ---------- learned activations on the hop grid ----------
+  let downHop: Float32Array | null = null;
+  let odfT = odf; // what tempo and beats are read from
+  if (learned && learned.beatAct.length > 100) {
+    const sig = (v: number) => 1 / (1 + Math.exp(-v));
+    const at = (a: Float32Array, hopI: number) => {
+      const f = Math.max(0, ((hopI + 1) * hopSec - 1024 / sampleRate) * 50);
+      const i = Math.min(a.length - 1, Math.floor(f)), j = Math.min(a.length - 1, i + 1);
+      return sig(a[i]) + (sig(a[j]) - sig(a[i])) * (f - i);
+    };
+    odfT = new Float32Array(n);
+    downHop = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      odfT[i] = at(learned.beatAct, i);
+      downHop[i] = at(learned.downAct, i);
+    }
+  }
+
   // ---------- tempo ----------
   // median of windowed estimates (robust to intros/outros), then refine globally
   const win = Math.round(12 / hopSec);
   const ests: number[] = [];
   for (let s = 0; s + win <= n; s += Math.round(win / 2)) {
-    const e = estimateTempo(odf, win, s, hopSec);
+    const e = estimateTempo(odfT, win, s, hopSec);
     if (e.bpm > 0 && e.confidence > 0.1) ests.push(e.bpm);
   }
   let bpm = 120;
@@ -115,14 +142,14 @@ export async function analyzeTrack(
     for (const [o, v] of votes) if (v > bestV || (v === bestV && Math.abs(o) < Math.abs(bestO))) { bestO = o; bestV = v; }
     bpm = family * Math.pow(2, bestO);
   } else if (n > 64) {
-    const e = estimateTempo(odf, n, 0, hopSec);
+    const e = estimateTempo(odfT, n, 0, hopSec);
     if (e.bpm > 0) bpm = e.bpm;
   }
   let P = 60 / bpm / hopSec; // period in hops
 
   // ---------- DP beat tracking ----------
   let sd = 0;
-  for (let i = 0; i < n; i++) sd += odf[i] * odf[i];
+  for (let i = 0; i < n; i++) sd += odfT[i] * odfT[i];
   sd = Math.sqrt(sd / Math.max(1, n)) || 1;
   const local = new Float32Array(n);
   const gw = Math.max(1, Math.round(P / 16));
@@ -132,7 +159,7 @@ export async function analyzeTrack(
       const j = i + k;
       if (j < 0 || j >= n) continue;
       const g = Math.exp(-0.5 * (k / gw) ** 2);
-      s += g * odf[j];
+      s += g * odfT[j];
       w += g;
     }
     local[i] = s / w / sd;
@@ -185,6 +212,7 @@ export async function analyzeTrack(
     }
     slotHop[nSlots] = beatHops.length ? beatHops[beatHops.length - 1] + P / 2 : 0;
     slots = { n: nSlots, onset: new Float32Array(nSlots), low: new Float32Array(nSlots), high: new Float32Array(nSlots), chroma: new Float32Array(nSlots * 12) };
+    if (downHop) slots.down = new Float32Array(nSlots);
     for (let i = 0; i < nSlots; i++) {
       const c = slotHop[i];
       const w = Math.max(1, Math.round(P / 8));
@@ -194,6 +222,7 @@ export async function analyzeTrack(
         if (odf[k] > mo) mo = odf[k];
         if (low[k] > ml) ml = low[k];
         if (high[k] > mh) mh = high[k];
+        if (downHop && downHop[k] > slots.down![i]) slots.down![i] = downHop[k];
       }
       slots.onset[i] = mo;
       slots.low[i] = ml;
@@ -403,7 +432,7 @@ export async function analyzeTrack(
 
   onProgress?.(1);
   const grid = makeGrid(beats, beatPos, beatLen, bpm, sections);
-  return { duration, bpm, pulses, beats, beatInBar: Uint8Array.from(beatPos), barLength: Uint8Array.from(beatLen), bars, meter, meterConfidence: global.confidence, offbeat, sections, grid };
+  return { duration, bpm, pulses, beats, beatInBar: Uint8Array.from(beatPos), barLength: Uint8Array.from(beatLen), bars, meter, meterConfidence: global.confidence, beatSource: downHop ? 'beat-this' : 'dsp', offbeat, sections, grid };
 }
 
 function makeGrid(beats: Float64Array, pos: number[], len: number[], bpm: number, sections: Section[]): BeatSource & { meterAt(t: number): string; sectionAt(t: number): Section | undefined } {

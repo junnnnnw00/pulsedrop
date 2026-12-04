@@ -167,6 +167,11 @@
           <button data-v="enhanced">향상된 분석</button>
           <button data-v="classic">원본 Milkdrop 분석</button>
         </div>
+        <div class="seg" data-setting="beats" id="beatsSeg">
+          <button data-v="model">박 추적: 학습 모델</button>
+          <button data-v="dsp">내장 분석</button>
+        </div>
+        <p class="hint" id="beatsHint"></p>
         <label class="row"><span>싱크 보정</span><input type="range" id="sync" min="-150" max="150" step="5" /><output id="syncOut"></output></label>
         <p class="hint">부스트 0%는 프리셋 원본 움직임 그대로. 화면이 소리보다 늦으면 싱크를 오른쪽으로.</p>
       </fieldset>

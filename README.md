@@ -40,6 +40,7 @@ Pulsedrop keeps the presets exactly as their authors wrote them and adds a beat 
 ## Features
 
 - **The whole library.** Every [butterchurn](https://github.com/jberg/butterchurn) pack, merged and de-duplicated: v3 EEL presets compiled to WASM and the v2 converted set. 1,829 presets; 67 that render black or freeze are flagged and skipped.
+- **Learned ears, steady clock.** Two small neural networks from JKU Linz find the beats: [Beat This! Live](https://github.com/CPJKU/beat_this_live) (causal, one 20 ms frame at a time) for anything playing live, and [Beat This!](https://github.com/CPJKU/beat_this) for whole files in video export. They run in a Web Worker on WebAssembly, about 9 MB each, no server. Their activations feed the beat clock below instead of a hand-made onset function, so the clock still predicts the next beat.
 - **A beat tracker that predicts.** Onset autocorrelation with a tempo prior, comb-filter phase and a PLL beat clock that compensates for its own analysis delay. Downbeats come from chroma changes and kick evidence. Drops are caught within about 20 ms.
 - **It counts in more than four.** The bar length is estimated, not assumed: 3/4, 5/4, 6/4, 7/4 and asymmetric meters such as 5/8, 7/8 (2+2+3 or 3+2+2), 9/8, 11/8. The beat LEDs show as many beats as the bar has, and a section that changes meter gets its own count.
 - **It hears the form.** Sections are found bar by bar, and a section that comes back is recognized as the same one (A B A B C B). When the chorus returns, so does the scene it had.
@@ -150,6 +151,21 @@ Audio arrives as PCM blocks, either from an `AudioWorklet` or, in the desktop ap
 From each hop: log-compressed spectral flux with a SuperFlux-style max filter (vibrato doesn't fire onsets), separate low/mid/high flux, a magnitude-weighted centroid, 12 log bands for the LCD spectrum and a 12-bin chroma vector. Milkdrop's `bass/mid/treb` and their `_att` versions are rebuilt on Milkdrop's scale, so presets react the way they did in 2007. The *enhanced* mode sharpens them with onset envelopes.
 
 ### Finding the beat
+
+**Who hears the beat.** By default a learned model does. *Beat This! Live* (Juhász, Widmer, Schlüter, ISMIR 2026) is a 2.1 M-parameter causal transformer: a 128-band log-mel frame goes in every 20 ms, a beat and a downbeat activation come out, and its memory (the tails of its causal convolutions and a 256-frame window of attention keys and values) is carried from call to call as explicit tensors. `scripts/beat-this-live/` re-implements the published model as a one-frame step function, checks it against the full-sequence forward pass (difference ≈ 2e-5) and exports it to ONNX; `logmel.ts` reproduces the authors' mel front end to within 3e-4. Inference takes about 8 ms per frame on one WebAssembly thread, in a worker.
+
+What the networks give is used as *evidence*, not as the answer:
+
+- The beat activation replaces spectral flux as the input of the tempo estimator and the PLL. The raw peaks of a small model skip beats and switch between half and double time mid-song; a clock regularises that and can predict ahead.
+- The downbeat activation is the strongest of several votes for the bar line and one of the inputs to the meter estimate, next to the accent pattern and the harmony.
+- When there is no steady tempo to lock to (rubato, free time), the visuals pulse directly on the activation.
+- For video export, *Beat This!* (small) runs over the whole file first and its activations go through the same steps with the dynamic-programming beat tracker.
+
+If the model files are missing (the single `Pulsedrop.html` opened from disk) or the machine cannot keep up, the built-in signal-processing front end below takes over. OPTIONS › Beat response switches between the two.
+
+On the 8 real tracks evaluated so far, agreement of live beats with an offline reference (Beat This! on the whole file, F-measure at ±70 ms after 12 s) rose from 0.63 to 0.78 with the model driving, and downbeats from 0.42 to 0.63. The reference is itself a model from the same family, so read that as "closer to what the big picture says", not as accuracy against human annotation.
+
+**The built-in front end and the clock:**
 
 - **Tempo.** Autocorrelation of a Gaussian-smoothed onset function, with harmonic support (`ac[lag] + ½·ac[2·lag] + ¼·ac[lag/2]`) and a log-Gaussian tempo prior. Smoothing before autocorrelation fixed a nasty half-tempo lock caused by integer-lag quantization.
 - **Phase.** A comb filter picks the phase, and a PLL beat clock runs from there. The clock compensates for the analysis window's delay (−1,024/sr), so `beatPhase` describes *now*, not 23 ms ago.
@@ -278,6 +294,7 @@ P.switchLog                         // why and when every scene changed
 ```
 src/
   audio/      fft, features (flux, bands, chroma), beat (tempo + PLL), meter (bar length, bar line, grouping), structure (sections, repeats),
+              logmel + beatlive + beatthis (learned beat models), nn.worker (inference off the main thread),
               music (live analyzer), offline (whole-track analysis), live (sources)
   director/   library (presets, profiles, favorites), director (scoring, switching)
   engine/     engine (butterchurn wrapper, beat FX), touch
@@ -289,7 +306,8 @@ src/
   vendor/     patched butterchurn (generated)
   presets/    library.json.gz, index, profile ranks (generated)
 src-tauri/    Rust: system audio, dialogs, Apple Music/Spotify, window pinning
-scripts/      analyze (CLI: tempo, meter, form of any audio file), patch-butterchurn, build-presets, profile-to-ranks, subset-fonts, make-icon
+public/models Beat This! small, Beat This! Live, mel front end (ONNX)
+scripts/      beat-this-live/ (checkpoint → streaming ONNX), analyze (CLI: tempo, meter, form of any audio file), patch-butterchurn, build-presets, profile-to-ranks, subset-fonts, make-icon
 test/         synthetic music with known beats, meters and forms; scoring
 ```
 
@@ -313,6 +331,8 @@ Issues and PRs are welcome. If you change the beat tracker, include `npm test` o
 ## Credits
 
 - [butterchurn](https://github.com/jberg/butterchurn) and [butterchurn-presets](https://github.com/jberg/butterchurn-presets) by Jordan Berg (MIT): Milkdrop 2 in WebGL. The presets belong to their authors: Geiss, Rovastar, Krash, Flexi, Martin, Zylot, Aderrasi, Eo.S., Unchained and the whole Milkdrop community.
+- [Beat This!](https://github.com/CPJKU/beat_this) and [Beat This! Live](https://github.com/CPJKU/beat_this_live) by the Institute of Computational Perception, JKU Linz (code and weights MIT). The small offline model and the mel graph are the ONNX exports from [beat-this-rs](https://github.com/danigb/beat-this-rs) (MIT); the Live graph is exported from the authors' checkpoint by `scripts/beat-this-live/`. The authors note that some training audio is under limited licenses.
+- [onnxruntime-web](https://github.com/microsoft/onnxruntime) (MIT).
 - [Galmuri](https://github.com/quiple/galmuri) pixel fonts by Lee Minseo (SIL OFL 1.1).
 - [mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0), [music-metadata](https://github.com/Borewit/music-metadata) (MIT), [Tauri](https://tauri.app) (MIT/Apache-2.0), [capture-system-or-process-audio](https://crates.io/crates/capture-system-or-process-audio) (MIT/Apache-2.0).
 - Winamp and Milkdrop are Nullsoft's. This is a fan project with no affiliation.
@@ -330,6 +350,7 @@ Pulsedrop's own code is MIT.
 ### 뭐가 다른가
 
 - **프리셋은 원본 그대로.** butterchurn 팩 전부(v3 EEL은 WASM으로, v2 변환본 포함)를 합쳤습니다. 까맣게 나오거나 멈추는 67개는 자동으로 뺍니다.
+- **학습된 모델이 박을 듣습니다.** 실시간에는 Beat This! Live, 영상 만들기에는 Beat This!(JKU 린츠, MIT)를 씁니다. 약 9MB짜리 모델이 브라우저 워커에서 돌고, 그 출력을 박자 시계의 입력으로 써서 다음 박 예측은 그대로 유지합니다. 모델 파일이 없거나 기기가 느리면 내장 분석으로 돌아갑니다.
 - **다음 박을 예측하는 비트 트래커.** 온셋 자기상관 + 템포 사전분포, 콤 필터 위상, 분석 지연까지 보정하는 PLL 박자 시계. 다운비트는 화성 변화와 킥으로 찾고, 드롭은 약 20 ms 안에 잡습니다.
 - **4박만 세지 않습니다.** 마디 길이를 추정합니다: 3/4, 5/4, 7/4, 그리고 5/8, 7/8(2+2+3, 3+2+2), 9/8 같은 변박. 박자 LED도 마디의 박 수만큼 켜집니다.
 - **곡 구성을 듣습니다.** 마디 단위로 섹션을 찾고, 돌아온 섹션을 같은 섹션으로 알아봅니다(A B A B C B). 코러스가 돌아오면 그때의 장면도 돌아옵니다.

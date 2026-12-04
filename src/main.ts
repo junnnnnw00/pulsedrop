@@ -9,6 +9,7 @@ import { exportVideo, type ExportOptions } from './export/exporter';
 import { Playlist, displayName, fmtTime, mimeFor, AUDIO_EXT, type Track } from './player/playlist';
 import { TouchInput } from './engine/touch';
 import { native, isApp, isMacApp, isWinApp, type NowPlaying } from './platform';
+import { nn } from './audio/nn';
 import { t, count, setText, setAttrT, localizeDom, resolveLang, setLang, type LangSetting } from './i18n';
 
 // ================================================================ settings
@@ -27,6 +28,8 @@ interface Settings {
   showFps: boolean;
   volume: number;
   lang: LangSetting;
+  /** who finds the beat: the learned model (Beat This! Live) or the built-in signal processing */
+  beats: 'model' | 'dsp';
   /** app: always on top */
   pinned: boolean;
   /** app: window size to return to from mini (M) */
@@ -36,7 +39,7 @@ interface Settings {
 }
 const DEFAULTS: Settings = {
   mode: 'auto', style: 'smooth', pace: 1, favoritesOnly: false, hardCuts: true, boost: 0.5, levels: 'enhanced',
-  syncMs: 0, quality: 'auto', showName: true, showFps: false, volume: 1, pinned: false, lang: 'auto',
+  syncMs: 0, quality: 'auto', showName: true, showFps: false, volume: 1, pinned: false, lang: 'auto', beats: 'model',
   ex: { aspect: '16:9', res: '1080', fps: '60', quality: 'high', title: true, disk: false },
 };
 const KEY = 'pulsedrop.settings.v1';
@@ -1170,6 +1173,10 @@ const segSyncs = [
   bindSeg('[data-setting="mode"]', () => S.mode, (v) => (S.mode = v as DirectorMode)),
   bindSeg('[data-setting="style"]', () => S.style, (v) => (S.style = v as TransitionStyle)),
   bindSeg('[data-setting="levels"]', () => S.levels, (v) => (S.levels = v as LevelsMode)),
+  bindSeg('[data-setting="beats"]', () => S.beats, (v) => {
+    S.beats = v as Settings['beats'];
+    applyBeatEngine();
+  }),
   bindSeg('[data-setting="quality"]', () => S.quality, (v) => {
     S.quality = v as Quality;
     if (v === 'auto') scale = dpr > 1 ? 0.75 : 1;
@@ -1429,6 +1436,50 @@ window.addEventListener('resize', () => {
   document.querySelectorAll<HTMLElement>('.floating').forEach((w) => !w.hidden && placeWin(w));
 });
 
+// ================================================================ beat engine (learned model or built-in)
+let nnState: 'loading' | 'ready' | 'missing' | 'slow' = 'loading';
+function beatsHint() {
+  const el = $('beatsHint');
+  if (S.beats === 'dsp') setText(el, '내장 신호처리 분석을 씁니다.');
+  else if (nnState === 'loading') setText(el, '모델을 불러오는 중…');
+  else if (nnState === 'missing') setText(el, '모델 파일을 찾지 못해 내장 분석을 씁니다 (HTML 파일 하나만 연 경우).');
+  else if (nnState === 'slow') setText(el, '이 기기에서는 모델이 실시간을 따라가지 못해 내장 분석으로 바꿨어요.');
+  else if (nn.msPerFrame > 0) el.textContent = t('Beat This! Live 모델이 박과 마디를 듣습니다 ({ms} ms/프레임).', { ms: nn.msPerFrame.toFixed(1) });
+  else setText(el, 'Beat This! Live 모델이 박과 마디를 듣습니다.');
+}
+/** attach or detach the model on the analyzer that is running now */
+function applyBeatEngine() {
+  const an = live.analyzer;
+  const want = S.beats === 'model' && nnState === 'ready';
+  if (an && live.active) {
+    if (want && !an.learned) an.useLiveModel(nn.stream(live.sampleRate));
+    else if (!want && an.learned) {
+      an.useLiveModel(null);
+      nn.stopStream();
+    }
+  }
+  beatsHint();
+}
+live.onAnalyzer = () => applyBeatEngine();
+live.onDetach = () => nn.stopStream();
+nn.onOverload = () => {
+  nnState = 'slow';
+  applyBeatEngine();
+  toast(t('이 기기에서는 모델이 실시간을 따라가지 못해 내장 분석으로 바꿨어요.'), 6000);
+};
+nn.load().then(
+  () => {
+    nnState = 'ready';
+    applyBeatEngine();
+  },
+  (e) => {
+    console.info('beat models unavailable, using the built-in tracker:', e?.message ?? e);
+    nnState = 'missing';
+    beatsHint();
+  }
+);
+window.setInterval(() => S.beats === 'model' && nnState === 'ready' && !$('settings').hidden && beatsHint(), 2000);
+
 // ================================================================ language
 const getLangTag = () => (resolveLang(S.lang) === 'en' ? 'en-US' : 'ko-KR');
 /** text that depends on the platform or is built from parts */
@@ -1462,6 +1513,7 @@ function applyLanguage() {
   renderTracks();
   renderList();
   updateTicker();
+  beatsHint();
 }
 segSyncs.push(
   bindSeg('[data-setting="lang"]', () => S.lang, (v) => {
