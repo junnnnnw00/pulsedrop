@@ -316,9 +316,70 @@ export function unitIsBeat(h: number, slotSec: number) {
   return h % 2 === 1 && (h === 3 || slotSec >= 60 / 180);
 }
 
-/** "4/4", "7/8", … as a musician would most likely write it */
-export function meterLabel(h: number, slotSec = 0.25) {
-  if (h % 2 === 0) return `${h / 2}/4`;
+/** How the pulse divides: mean onset strength on the pulse, halfway, at the thirds and at the quarters. */
+export interface Subdivision {
+  on: number;
+  binary: number;
+  ternary: number;
+  quarter: number;
+  n: number;
+}
+
+/**
+ * Sample an onset envelope between consecutive pulses. `env(i)` is the envelope at hop i, hop i ending at
+ * `t0 + i * hopSec`; `count` hops are available.
+ */
+export function subdivision(env: (i: number) => number, count: number, hopSec: number, t0: number, pulses: ArrayLike<number>): Subdivision {
+  const r: Subdivision = { on: 0, binary: 0, ternary: 0, quarter: 0, n: 0 };
+  const at = (t: number, w: number) => {
+    const a = Math.max(0, Math.round((t - w - t0) / hopSec)), b = Math.min(count - 1, Math.round((t + w - t0) / hopSec));
+    let m = 0;
+    for (let i = a; i <= b; i++) if (env(i) > m) m = env(i);
+    return m;
+  };
+  for (let k = 0; k + 1 < pulses.length; k++) {
+    const a = pulses[k], P = pulses[k + 1] - a;
+    if (!(P > 0.2 && P < 1.5) || a < t0 || a + P > t0 + (count - 1) * hopSec) continue;
+    const w = Math.max(hopSec * 0.6, P / 26);
+    r.on += at(a, w);
+    r.binary += at(a + P / 2, w);
+    r.ternary += (at(a + P / 3, w) + at(a + (2 * P) / 3, w)) / 2;
+    r.quarter += (at(a + P / 4, w) + at(a + (3 * P) / 4, w)) / 2;
+    r.n++;
+  }
+  if (r.n) {
+    r.on /= r.n;
+    r.binary /= r.n;
+    r.ternary /= r.n;
+    r.quarter /= r.n;
+  }
+  return r;
+}
+
+/** > 1: the pulse divides in three (6/8, 9/8, 12/8, shuffle); < 1: in two */
+export function ternaryRatio(s: Subdivision) {
+  if (s.n < 8 || s.ternary < 0.05 * s.on) return 0;
+  return s.ternary / (Math.max(s.binary, s.quarter) + 0.03 * s.on + 1e-9);
+}
+
+export interface MeterHints {
+  /** the pulse divides in three */
+  compound?: boolean;
+  /** mean accent at each half-pulse of the bar (BarLayout.accent) */
+  accent?: Float32Array;
+}
+
+/** "4/4", "7/8", "12/8" … as a musician would most likely write it */
+export function meterLabel(h: number, slotSec = 0.25, hints?: MeterHints) {
+  if (h % 2 === 0) {
+    // each pulse is a dotted quarter: 2 pulses → 6/8, 3 → 9/8, 4 → 12/8
+    if (hints?.compound && h >= 4 && h <= 8) return `${(3 * h) / 2}/8`;
+    const a = hints?.accent;
+    // six eighths accented 1 · · 4 · · rather than 1 · 3 · 5 ·
+    if (a && h === 6 && a[3] > 1.25 * Math.max(a[2], a[4])) return '6/8';
+    if (a && h === 12 && (a[3] + a[6] + a[9]) / 3 > 1.25 * Math.max(a[2], a[4], a[8], a[10])) return '12/8';
+    return `${h / 2}/4`;
+  }
   return unitIsBeat(h, slotSec) ? `${h}/4` : `${h}/8`;
 }
 

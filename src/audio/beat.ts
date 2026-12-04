@@ -7,7 +7,7 @@
  *    *predicted* — visuals land on the beat even with capture latency.
  */
 
-import { estimateMeter, layoutBars, meterLabel, type BarLayout, type SlotFeatures } from './meter';
+import { estimateMeter, layoutBars, meterLabel, subdivision, ternaryRatio, type BarLayout, type SlotFeatures } from './meter';
 
 export const MIN_BPM = 60;
 export const MAX_BPM = 200;
@@ -156,7 +156,26 @@ export class LiveBeatTracker {
 
   /** "4/4", "3/4", "7/8" … relative to the tracked pulse */
   get meter() {
-    return meterLabel(this.layout.h, this.period / 2);
+    return meterLabel(this.layout.h, this.period / 2, { compound: this.compound, accent: this.layout.accent });
+  }
+
+  /** the pulse divides in three (6/8, 12/8, shuffle) */
+  compound = false;
+  private ternary = 1; // smoothed thirds-to-halves ratio
+
+  private updateSubdivision() {
+    const n = this.filled, P = this.period;
+    if (n < 4 / this.hopSec || this.bpm <= 0) return;
+    const start = (this.idx - n + this.len) % this.len;
+    const t0 = this.now - (n - 1) * this.hopSec;
+    const pulses: number[] = [];
+    for (let t = this.anchor + Math.ceil((t0 - this.anchor) / P) * P; t < this.now; t += P) pulses.push(t);
+    const r = ternaryRatio(subdivision((i) => this.acc[(start + i) % this.len], n, this.hopSec, t0, pulses));
+    if (r > 0) this.ternary += 0.15 * (Math.min(4, r) - this.ternary);
+    else this.ternary += 0.05 * (1 - this.ternary);
+    // hysteresis: a few triplet fills do not make a 12/8
+    if (!this.compound && this.ternary > 1.6) this.compound = true;
+    else if (this.compound && this.ternary < 1.15) this.compound = false;
   }
 
   /** odf: onset strength for this hop; low: low-band onset strength; t: stream time of hop end */
@@ -278,12 +297,15 @@ export class LiveBeatTracker {
       this.period /= 2;
       this.levelLock = this.bpm; // don't fall back to the slow level while this tempo lasts
       this.slots.n = 0; // the grid changed; start the bar analysis over
+      this.ternary = 1;
+      this.compound = false;
       this.barAnchor = NaN;
       this.layout = { h: 8, offset: 0, accent: new Float32Array(8), beats: [0, 2, 4, 6] };
     }
   }
 
   private updateMeter() {
+    this.updateSubdivision();
     // about 24 s of music, whatever the tempo
     const { f, t0 } = this.ringSlots(Math.max(64, Math.min(SLOT_RING - 8, Math.round(24 / (this.period / 2)))));
     let h = this.layout.h;

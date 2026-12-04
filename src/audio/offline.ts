@@ -1,7 +1,7 @@
 import { MusicAnalyzer, type BeatSource } from './music';
 import { estimateTempo } from './beat';
 import { NUM_LOG_BANDS } from './features';
-import { estimateMeter, layoutBars, meterLabel, type SlotFeatures, type BarLayout } from './meter';
+import { estimateMeter, layoutBars, meterLabel, subdivision, ternaryRatio, type SlotFeatures, type BarLayout } from './meter';
 import { segmentBars, normalise, type BarFeatures, type SectionRole } from './structure';
 
 /** pulses slower than this are checked for being half the real beat rate */
@@ -265,6 +265,11 @@ export async function analyzeTrack(
   const global = estimateMeter(slots);
   const slotSec = (P * hopSec) / 2;
   const globalLayout = layoutBars(slots, global.h, 0, nSlots, slotSec);
+  // does the pulse divide in three between these times? (6/8, 9/8, 12/8)
+  const compoundIn = (ta: number, tb: number) => {
+    const ps = Array.from(pulses).filter((q) => q >= ta && q <= tb);
+    return ternaryRatio(subdivision((i) => odf[i], odf.length, hopSec, hopTime(0), ps)) > 1.5;
+  };
 
   // ---------- sections on a provisional bar grid ----------
   const barFeatures = (barSlots: number[]): BarFeatures => {
@@ -412,19 +417,19 @@ export async function analyzeTrack(
         label: sec.seg.label,
         role: sec.seg.role,
         repeat: sec.seg.repeat,
-        meter: meterLabel(sec.layout.h, slotSec),
+        meter: meterLabel(sec.layout.h, slotSec, { compound: compoundIn(slotTime(sec.s0), slotTime(sec.s1)), accent: sec.layout.accent }),
         bars: b - a,
       });
       prevE = energy;
     });
     for (let i = 0; i + 1 < sections.length; i++) sections[i].t1 = sections[i + 1].t0;
   }
-  if (!sections.length) sections.push({ t0: 0, t1: duration, energy: 0.5, brightness: 0.5, jump: 0, label: 'A', role: 'section', repeat: 0, meter: meterLabel(global.h, slotSec), bars: bars.length });
+  if (!sections.length) sections.push({ t0: 0, t1: duration, energy: 0.5, brightness: 0.5, jump: 0, label: 'A', role: 'section', repeat: 0, meter: meterLabel(global.h, slotSec, { compound: compoundIn(0, duration), accent: globalLayout.accent }), bars: bars.length });
 
   // the track's meter = the one most bars are in
   const tally = new Map<string, number>();
   for (const s of sections) tally.set(s.meter, (tally.get(s.meter) ?? 0) + s.bars);
-  let meter = meterLabel(global.h, slotSec), mb = -1;
+  let meter = meterLabel(global.h, slotSec, { compound: compoundIn(0, duration), accent: globalLayout.accent }), mb = -1;
   for (const [m, c] of tally) if (c > mb) {
     mb = c;
     meter = m;

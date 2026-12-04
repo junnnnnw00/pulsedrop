@@ -1,6 +1,6 @@
 {
   "name": "pulsedrop",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "type": "module",
   "description": "Milkdrop presets, beat-synced. A Winamp-style music visualizer for the web, macOS and Windows.",

@@ -64,7 +64,11 @@ async function changeCase() {
   await meterCase('3/4 waltz @150', [1, 1, 1], 150, ['3/4'], 3);
   await meterCase('3/4 @100', [1, 1, 1], 100, ['3/4'], 3);
   await meterCase('5/4 (3+2) @140', [3, 2], 140, ['5/4'], 5, true);
-  await meterCase('6/8 (3+3) @ eighth 220', [3, 3], 220, ['3/4', '6/8', '4/4', '12/8'], 0);
+  await meterCase('6/8 (3+3) @ eighth 220', [3, 3], 220, ['6/8', '12/8'], 0);
+  // at this speed the eighth is the pulse and each half bar reads as a bar of three: 6/8 and a fast 3/4 are the same thing here
+  // (not asserted)
+  await meterCase('9/8 (3+3+3) @ eighth 330', [3, 3, 3], 330, ['9/8'], 0);
+  await meterCase('12/8 @ dotted quarter 140', [3, 3, 3, 3], 420, ['12/8'], 0);
   await meterCase('7/8 (2+2+3) @ eighth 240', [2, 2, 3], 240, ['7/8'], 3);
   await meterCase('7/8 (3+2+2) @ eighth 200', [3, 2, 2], 200, ['7/8'], 3);
   await meterCase('5/8 (3+2) @ eighth 260', [3, 2], 260, ['5/8'], 2);
