@@ -155,7 +155,10 @@ function drawSpectrum(dt: number) {
   }
 }
 
-const leds = Array.from(document.querySelectorAll<HTMLElement>('.leds i'));
+const ledBox = document.querySelector<HTMLElement>('.leds')!;
+let leds = Array.from(ledBox.querySelectorAll<HTMLElement>('i'));
+let ledCount = 4;
+let tagShown = '';
 leds[0].classList.add('down');
 
 // ================================================================ preset change → OSD + ticker
@@ -179,8 +182,8 @@ function showPreset(inf: PresetInfo) {
 // ================================================================ idle frame (no input yet)
 const idle: MusicFrame = {
   t: 0, bass: 1, mid: 1, treb: 1, bass_att: 1, mid_att: 1, treb_att: 1, bpm: 0, beatConf: 0, beatPhase: 0,
-  beatIndex: 0, barBeat: 0, beatPulse: 0, barPulse: 0, flash: 0, energy: 0.35, level: 0.3, brightness: 0.5,
-  percussive: 0.2, silence: false,
+  beatIndex: 0, barBeat: 0, beatsPerBar: 4, beatPulse: 0, barPulse: 0, flash: 0, energy: 0.35, level: 0.3, brightness: 0.5,
+  percussive: 0.2, silence: false, section: '', meter: '4/4',
 };
 const mf = { ...idle } as MusicFrame;
 
@@ -250,14 +253,29 @@ function loop(now: number) {
   const barVisible = !document.body.classList.contains('idle') && !document.body.classList.contains('bare');
   if (barVisible) {
     const on = frame.beatConf > 0.25 ? frame.barBeat : -1;
-    for (let i = 0; i < 4; i++) leds[i].classList.toggle('on', i === on && frame.beatPulse > 0.25);
+    // one LED per beat of the bar: 3 for a waltz, 4 in common time, 3 for 7/8 counted 2+2+3 …
+    const nLed = Math.max(2, Math.min(7, frame.beatsPerBar || 4));
+    if (nLed !== ledCount) {
+      ledCount = nLed;
+      ledBox.replaceChildren(...Array.from({ length: nLed }, (_, i) => {
+        const el = document.createElement('i');
+        if (i === 0) el.className = 'down';
+        return el;
+      }));
+      leds = Array.from(ledBox.children) as HTMLElement[];
+    }
+    for (let i = 0; i < nLed; i++) leds[i].classList.toggle('on', i === on && frame.beatPulse > 0.25);
   }
   if (now - hudT > 33) {
     const hdt = (now - hudT) / 1000;
     hudT = now;
     if (barVisible) {
       drawSpectrum(Math.min(0.2, hdt));
-      $('bpm').innerHTML = frame.bpm > 0 && frame.beatConf > 0.25 ? `${Math.round(frame.bpm)}<small>BPM</small>` : '---';
+      const locked = frame.bpm > 0 && frame.beatConf > 0.25;
+      $('bpm').innerHTML = locked ? `${Math.round(frame.bpm)}<small>BPM</small>` : '---';
+      // source tag doubles as a readout of what the analyzer hears: meter and section letter
+      const tag = locked ? `${frame.meter}${frame.section ? ' ' + frame.section : ''}` : SRC_TAG[live.kind] ?? '';
+      if (tag !== tagShown) $('srcTag').textContent = tagShown = tag;
       updateSeek();
     }
     if (fpsN > 20) {
@@ -1286,8 +1304,9 @@ $('exGo').addEventListener('click', async () => {
     $('exDone').hidden = false;
     const cuts = res.plan.filter((e) => e.reason === 'drop').length;
     $('exSummary').textContent =
-      t('{bpm} BPM, 섹션 {s}개, 장면 {p}개 (하드컷 {c}번). {w}×{h} {fps}fps, {codec} + {acodec}.', {
-        bpm: Math.round(res.analysis.bpm), s: count(res.analysis.sections.length, 'section'), p: count(res.plan.length, 'scene'), c: count(cuts, 'hard cut'),
+      t('{bpm} BPM {meter}, 구성 {form}, 장면 {p}개 (하드컷 {c}번). {w}×{h} {fps}fps, {codec} + {acodec}.', {
+        bpm: Math.round(res.analysis.bpm), meter: res.analysis.meter, p: count(res.plan.length, 'scene'), c: count(cuts, 'hard cut'),
+        form: res.analysis.sections.map((x) => x.label).join('').slice(0, 20),
         w: width, h: height, fps: o.fps, codec: res.codec, acodec: res.audioCodec,
       }) + (res.savedTo ? t(' {p}에 저장했어요.', { p: res.savedTo }) : '');
     const vid = $<HTMLVideoElement>('exVideo');

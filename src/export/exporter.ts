@@ -56,7 +56,7 @@ export function planTimeline(an: TrackAnalysis, lib: Library, o: Pick<ExportOpti
   const rnd = mulberry32(o.seed);
   const beat = an.bpm > 0 ? 60 / an.bpm : 0.5;
   const downbeats: number[] = [];
-  for (let i = 0; i < an.beats.length; i++) if ((((i - an.downbeatOffset) % 4) + 4) % 4 === 0) downbeats.push(an.beats[i]);
+  for (const t of an.bars) downbeats.push(t);
   const chosen: number[] = [];
   const plan: PlanEntry[] = [];
   const blendBeats = (energy: number) => {
@@ -75,22 +75,38 @@ export function planTimeline(an: TrackAnalysis, lib: Library, o: Pick<ExportOpti
     return idx;
   };
 
+  // scenes belong to sections: when the chorus comes back, so does what it looked like
+  const scenes = new Map<string, number[]>();
   an.sections.forEach((s, si) => {
+    const mine = scenes.get(s.label) ?? [];
+    scenes.set(s.label, mine);
+    let slot = 0;
+    const sceneFor = () => {
+      if (slot < mine.length) {
+        chosen.push(mine[slot]);
+        return mine[slot++];
+      }
+      const idx = choose(s.energy, s.brightness);
+      mine.push(idx);
+      slot++;
+      return idx;
+    };
     // section boundary
     if (si === 0) {
-      plan.push({ t: 0, idx: choose(s.energy, s.brightness), blend: 0, reason: 'start' });
+      plan.push({ t: 0, idx: sceneFor(), blend: 0, reason: 'start' });
     } else {
-      const drop = o.hardCuts && s.jump > 0.28;
+      // a jump in energy gets a cut; a chorus needs less of a jump than anything else
+      const drop = o.hardCuts && s.jump > (s.role === 'chorus' ? 0.18 : 0.28);
       const blend = drop ? (o.style === 'smooth' ? 0.25 : 0.15) : Math.min(10, blendBeats(s.energy) * beat);
       // centre smooth blends on the bar line so the new scene "arrives" on the downbeat
-      plan.push({ t: Math.max(0, s.t0 - (drop ? 0 : blend * 0.5)), idx: choose(s.energy, s.brightness), blend, reason: drop ? 'drop' : s.jump < -0.28 ? 'break' : 'section' });
+      plan.push({ t: Math.max(0, s.t0 - (drop ? 0 : blend * 0.5)), idx: sceneFor(), blend, reason: drop ? 'drop' : s.jump < -0.28 ? 'break' : s.repeat > 0 ? 'return' : 'section' });
     }
     // phrase changes inside long sections
     const phraseBars = Math.max(4, Math.round((s.energy > 0.55 ? 8 : 16) / o.pace));
     const bars = downbeats.filter((d) => d > s.t0 + 0.5 && d < s.t1 - 8);
     for (let b = phraseBars; b < bars.length; b += phraseBars) {
       const blend = Math.min(10, blendBeats(s.energy) * beat);
-      plan.push({ t: Math.max(0, bars[b] - blend * 0.5), idx: choose(s.energy, s.brightness), blend, reason: 'phrase' });
+      plan.push({ t: Math.max(0, bars[b] - blend * 0.5), idx: sceneFor(), blend, reason: 'phrase' });
     }
   });
   // no beat grid (ambient / speech): change every ~30 s with long blends
@@ -103,6 +119,7 @@ export function planTimeline(an: TrackAnalysis, lib: Library, o: Pick<ExportOpti
   for (const e of plan) {
     const prev = out[out.length - 1];
     if (prev && e.t < prev.t + prev.blend + 2 && e.reason === 'phrase') continue;
+    if (prev && prev.idx === e.idx) continue;
     out.push(e);
   }
   return out;

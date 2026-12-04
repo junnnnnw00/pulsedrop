@@ -96,6 +96,9 @@ export class Director {
   private barsSinceSwitch = 0;
   private now = 0;
   private lastRefresh = 0;
+  /** the scene each section of the song was last shown with (section letter → preset) */
+  private sectionScene = new Map<string, number>();
+  private sectionNow = '';
   onChange?: (idx: number, info: PresetInfo, reason: string) => void;
 
   constructor(private lib: Library, private engine: Engine) {}
@@ -177,6 +180,8 @@ export class Director {
       return;
     }
     this.current = pr.idx;
+    // a change of scene inside a section becomes that section's scene
+    if (this.sectionNow && ['phrase', 'time', 'manual', 'manual-cut', 'select', 'classic-cut'].includes(reason)) this.sectionScene.set(this.sectionNow, pr.idx);
     if (!fromHistory) {
       this.history = this.history.slice(0, this.histPos + 1);
       this.history.push(pr.idx);
@@ -211,7 +216,7 @@ export class Director {
     this.pending = { blend: 0, hard: true, slot: 'main', when: 'now', reason: 'manual-cut' };
   }
 
-  select(idx: number, blend = 1.5) {
+  select(idx: number, blend = 1.5, reason = 'select') {
     this.release(this.manual);
     this.manual = this.prepare(idx, { energy: 0.5, brightness: 0.5, percussive: 0.5 });
     const slot = this.manual;
@@ -219,7 +224,7 @@ export class Director {
       await this.whenReady(pr);
       if (this.manual !== slot) return;
       this.manual = null;
-      this.switchTo(pr, blend, 'select');
+      this.switchTo(pr, blend, reason);
     }, () => {});
   }
 
@@ -282,6 +287,17 @@ export class Director {
         this.drop = this.prepare(this.pick(dt), dt);
       }
     }
+
+    // sections that come back bring their scene back
+    for (const e of events) {
+      if (e.type !== 'ident' || !e.label) continue;
+      this.sectionNow = e.label;
+      const remembered = this.sectionScene.get(e.label);
+      if (auto && S.mode === 'auto' && remembered !== undefined && remembered !== this.current && !this.pending && e.strength > 0 && !this.lib.isBanned(remembered)) {
+        this.select(remembered, this.blendFor(m, 'section'), 'return');
+      } else if (remembered === undefined) this.sectionScene.set(e.label, this.current);
+    }
+    if (this.sectionScene.size > 40) this.sectionScene.clear();
 
     // decide when to switch
     const minHold = (S.style === 'classic' ? 14 : 22 - 10 * m.energy) / S.pace;

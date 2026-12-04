@@ -24,9 +24,9 @@ async function run(name: string, bpm: number, extra: any = {}) {
   // offline
   const off = await analyzeTrack(s.x, s.sr);
   const eo = nearestErr(Array.from(off.beats).filter((t) => t > 2), s.beats);
-  const offDown = Array.from(off.beats).filter((_, i) => (i - off.downbeatOffset) % 4 === 0);
+  const offDown = Array.from(off.bars);
   const offDownOk = offDown.filter((t) => s.downbeats.some((d) => Math.abs(d - t) < 0.06)).length / offDown.length;
-  console.log(`${name.padEnd(22)} live bpm ${a.tracker.bpm.toFixed(1).padStart(6)} conf ${a.tracker.confidence.toFixed(2)} bias ${(bias*1000).toFixed(0)}ms med ${(e.median*1000).toFixed(0)}ms p90 ${(e.p90*1000).toFixed(0)}ms downbeat ${(downOk*100).toFixed(0)}% | offline bpm ${off.bpm.toFixed(1)} err med ${(eo.median*1000).toFixed(0)}ms p90 ${(eo.p90*1000).toFixed(0)}ms down ${(offDownOk*100).toFixed(0)}% sections ${off.sections.map(x=>x.t0.toFixed(0)+'s:'+x.energy.toFixed(2)).join(' ')} | events ${events.map(x=>x.type[0]+x.t.toFixed(2)).join(',')}`);
+  console.log(`${name.padEnd(22)} live bpm ${a.tracker.bpm.toFixed(1).padStart(6)} conf ${a.tracker.confidence.toFixed(2)} bias ${(bias*1000).toFixed(0)}ms med ${(e.median*1000).toFixed(0)}ms p90 ${(e.p90*1000).toFixed(0)}ms downbeat ${(downOk*100).toFixed(0)}% | offline bpm ${off.bpm.toFixed(1)} err med ${(eo.median*1000).toFixed(0)}ms p90 ${(eo.p90*1000).toFixed(0)}ms down ${(offDownOk*100).toFixed(0)}% meter ${off.meter} sections ${off.sections.map(x=>x.t0.toFixed(0)+'s:'+x.label+':'+x.energy.toFixed(2)).join(' ')} | events ${events.map(x=>x.type[0]+x.t.toFixed(2)).join(',')}`);
 }
 (async () => {
   await run('128 house', 128);

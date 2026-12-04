@@ -7,6 +7,8 @@
  *    *predicted* — visuals land on the beat even with capture latency.
  */
 
+import { estimateMeter, layoutBars, meterLabel, type BarLayout, type SlotFeatures } from './meter';
+
 export const MIN_BPM = 60;
 export const MAX_BPM = 200;
 
@@ -14,6 +16,9 @@ export interface TempoEstimate {
   bpm: number;
   periodHops: number;
   confidence: number; // 0..1
+  /** score of the winning tempo, and of any other tempo for comparison */
+  best: number;
+  scoreAt(bpm: number): number;
 }
 
 export function estimateTempo(
@@ -47,7 +52,7 @@ export function estimateTempo(
     x[i] -= mean;
     energy += x[i] * x[i];
   }
-  if (energy < 1e-9) return { bpm: 0, periodHops: 0, confidence: 0 };
+  if (energy < 1e-9) return { bpm: 0, periodHops: 0, confidence: 0, best: 0, scoreAt: () => 0 };
 
   const minLag = Math.max(2, Math.floor(60 / MAX_BPM / hopSec));
   const maxLag = Math.min(Math.floor(n / 2) - 1, Math.ceil(60 / MIN_BPM / hopSec));
@@ -76,7 +81,7 @@ export function estimateTempo(
       bestLag = lag;
     }
   }
-  if (bestLag === 0 || best <= 0) return { bpm: 0, periodHops: 0, confidence: 0 };
+  if (bestLag === 0 || best <= 0) return { bpm: 0, periodHops: 0, confidence: 0, best: 0, scoreAt: () => 0 };
   sMean /= sCount;
   // parabolic refinement
   const a = scores[bestLag - 1] || 0, b = scores[bestLag], c = scores[bestLag + 1] || 0;
@@ -84,52 +89,54 @@ export function estimateTempo(
   const delta = denom !== 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / denom)) : 0;
   const lagF = bestLag + delta;
   const conf = Math.max(0, Math.min(1, (best / (sMean + 1e-9) - 1.4) / 2.2)) * Math.min(1, ac[bestLag] * 4);
-  return { bpm: 60 / (lagF * hopSec), periodHops: lagF, confidence: conf };
+  const scoreAt = (bpm: number) => {
+    const l = Math.round(60 / bpm / hopSec);
+    return Math.max(scores[l - 1] || 0, scores[l] || 0, scores[l + 1] || 0);
+  };
+  return { bpm: 60 / (lagF * hopSec), periodHops: lagF, confidence: conf, best, scoreAt };
 }
 
-class RunningStat {
-  mean = 0;
-  v = 1e-4;
-  n = 0;
-  z(x: number) {
-    this.n++;
-    const a = Math.max(0.05, 1 / this.n);
-    const d = x - this.mean;
-    this.mean += a * d;
-    this.v += a * (d * d - this.v);
-    return this.n < 4 ? 0 : d / Math.sqrt(this.v + 1e-9);
-  }
-}
+const SLOT_RING = 192;
 
 export class LiveBeatTracker {
   private hopSec: number;
   private len: number;
   private odf: Float32Array;
   private low: Float32Array;
+  private high: Float32Array;
   private idx = 0;
   private filled = 0;
   private hopsSinceUpdate = 0;
   private now = 0;
 
-  // beat clock
+  // beat clock (the pulse)
   period = 0.5; // seconds
-  anchor = 0; // time of a beat (s)
+  anchor = 0; // time of a pulse (s)
   confidence = 0;
   bpm = 0;
   private pendingBpm = 0;
   private pendingCount = 0;
-  private lastBeatIndex = -1;
-
-  // downbeat (bar) estimation — 4/4
-  private barScore = new Float32Array(4);
-  downbeatOffset = 0;
   private octaveDisagree = 0;
-  // timbre change per beat interval (chord changes mark bar lines)
-  private timbreAcc: Float32Array | null = null;
-  private timbreN = 0;
-  private prevTimbre: Float32Array | null = null;
-  private lowStat = new RunningStat();
-  private chStat = new RunningStat();
+
+  // half-pulse slots → meter and bar line (see meter.ts)
+  private slotT = new Float64Array(SLOT_RING);
+  private slots: SlotFeatures = { n: 0, onset: new Float32Array(SLOT_RING), low: new Float32Array(SLOT_RING), high: new Float32Array(SLOT_RING), chroma: new Float32Array(SLOT_RING * 12) };
+  private chromaAcc = new Float32Array(12);
+  private lastSlotTime = -1e9;
+  private slotsSinceMeter = 0;
+  /** bar layout in use */
+  layout: BarLayout = { h: 8, offset: 0, accent: new Float32Array(8), beats: [0, 2, 4, 6] };
+  meterConfidence = 0;
+  private barAnchor = NaN; // absolute time of a bar line
+  private doubleCount = 0;
+  private levelLock = 0;
+  private pendingH = 8;
+  private pendingHCount = 0;
+  private pendingOff = -1;
+  private pendingOffCount = 0;
+  // beat numbering for consumers
+  private beatCount = -1;
+  private lastBeatTime = -1e9;
 
   onBeat?: (index: number, time: number, isDownbeat: boolean) => void;
 
@@ -138,18 +145,21 @@ export class LiveBeatTracker {
     this.len = Math.round(seconds / hopSec);
     this.odf = new Float32Array(this.len);
     this.low = new Float32Array(this.len);
+    this.high = new Float32Array(this.len);
+  }
+
+  /** "4/4", "3/4", "7/8" … relative to the tracked pulse */
+  get meter() {
+    return meterLabel(this.layout.h, this.period / 2);
   }
 
   /** odf: onset strength for this hop; low: low-band onset strength; t: stream time of hop end */
-  push(odf: number, low: number, t: number, timbre?: Float32Array) {
+  push(odf: number, low: number, t: number, chroma?: Float32Array, high = 0) {
     this.now = t;
-    if (timbre) {
-      if (!this.timbreAcc) this.timbreAcc = new Float32Array(timbre.length);
-      for (let i = 0; i < timbre.length; i++) this.timbreAcc[i] += timbre[i];
-      this.timbreN++;
-    }
+    if (chroma) for (let i = 0; i < 12; i++) this.chromaAcc[i] += chroma[i];
     this.odf[this.idx] = odf;
     this.low[this.idx] = low;
+    this.high[this.idx] = high;
     this.idx = (this.idx + 1) % this.len;
     this.filled = Math.min(this.len, this.filled + 1);
 
@@ -157,59 +167,159 @@ export class LiveBeatTracker {
       this.hopsSinceUpdate = 0;
       this.reestimate();
     }
+    if (this.bpm <= 0) return;
 
-    // emit beats whose predicted time has passed
-    if (this.confidence > 0.12 && this.bpm > 0) {
-      const idx = Math.floor((t - this.anchor) / this.period);
-      if (this.lastBeatIndex - idx > 2) this.lastBeatIndex = idx; // clock was re-based
-      if (idx > this.lastBeatIndex) {
-        // score the *previous* beat's kick strength (its onset has fully arrived by now)
-        const prevT = this.anchor + (idx - 1) * this.period;
-        const slotPrev = (((idx - 1) % 4) + 4) % 4;
-        for (let i = 0; i < 4; i++) this.barScore[i] *= 0.97;
-        // evidence for "beat idx-1 starts a bar": kick strength + harmonic (chroma) change, both z-scored
-        const lowV = this.lowNear(prevT);
-        let zc = 0;
-        if (this.timbreAcc && this.timbreN > 0) {
-          const cur = this.timbreAcc.map((v) => v / this.timbreN);
-          if (this.prevTimbre) {
-            let dot = 0, na = 0, nb = 0;
-            for (let i = 0; i < cur.length; i++) {
-              dot += cur[i] * this.prevTimbre[i];
-              na += cur[i] * cur[i];
-              nb += this.prevTimbre[i] * this.prevTimbre[i];
-            }
-            const ch = 1 - dot / (Math.sqrt(na * nb) + 1e-9);
-            zc = this.chStat.z(ch);
-          }
-          this.prevTimbre = cur;
-          this.timbreAcc.fill(0);
-          this.timbreN = 0;
-        }
-        const zl = this.lowStat.z(lowV);
-        this.barScore[slotPrev] += Math.max(-2, Math.min(3, zl)) * 0.6 + Math.max(-2, Math.min(3, zc));
-        let best = 0;
-        for (let i = 1; i < 4; i++) if (this.barScore[i] > this.barScore[best]) best = i;
-        // hysteresis: only move the bar line if clearly better
-        if (best !== this.downbeatOffset && this.barScore[best] - this.barScore[this.downbeatOffset] > 2) {
-          this.downbeatOffset = best;
-        }
-        this.lastBeatIndex = idx;
-        const slot = ((idx % 4) + 4) % 4;
-        this.onBeat?.(idx, this.anchor + idx * this.period, slot === this.downbeatOffset);
+    // close each half-pulse slot shortly after it passed (its onset has fully arrived by then)
+    const half = this.period / 2;
+    const margin = Math.max(2, Math.round(this.period / 8 / this.hopSec) + 1) * this.hopSec;
+    const cand = this.anchor + Math.floor((t - margin - this.anchor) / half) * half;
+    if (cand > this.lastSlotTime + 0.5 * half) {
+      if (cand - this.lastSlotTime > 1.5 * half && cand - this.lastSlotTime < 2.5 * half) this.closeSlot(cand - half);
+      this.closeSlot(cand);
+      this.lastSlotTime = cand;
+    }
+
+    // emit beats whose (predicted) time has passed
+    if (this.confidence > 0.12) {
+      const ph = this.phaseAt(t);
+      const beatTime = t - ph.since;
+      if (beatTime > this.lastBeatTime + 0.3 * this.period) {
+        this.lastBeatTime = beatTime;
+        this.beatCount++;
+        this.onBeat?.(this.beatCount, beatTime, ph.barBeat === 0);
       }
     }
   }
 
-  private lowNear(time: number) {
-    const back = (this.now - time) / this.hopSec;
-    let m = 0;
-    for (let d = -4; d <= 4; d++) {
-      const b = Math.round(back + d);
-      if (b < 0 || b >= this.filled) continue;
-      m = Math.max(m, this.low[(((this.idx - 1 - b) % this.len) + this.len) % this.len]);
+  private ringSlots(count: number): { f: SlotFeatures; t0: number } {
+    // unroll the last `count` slots into contiguous arrays
+    const n = Math.min(count, this.slots.n, SLOT_RING);
+    const f: SlotFeatures = { n, onset: new Float32Array(n), low: new Float32Array(n), high: new Float32Array(n), chroma: new Float32Array(n * 12) };
+    const start = this.slots.n - n;
+    for (let i = 0; i < n; i++) {
+      const r = (start + i) % SLOT_RING;
+      f.onset[i] = this.slots.onset[r];
+      f.low[i] = this.slots.low[r];
+      f.high[i] = this.slots.high[r];
+      for (let q = 0; q < 12; q++) f.chroma[i * 12 + q] = this.slots.chroma[r * 12 + q];
     }
-    return m;
+    return { f, t0: start };
+  }
+
+  private closeSlot(slotTime: number) {
+    const r = this.slots.n % SLOT_RING;
+    const w = Math.max(1, Math.round(this.period / 8 / this.hopSec));
+    const back = Math.round((this.now - slotTime) / this.hopSec);
+    let mo = 0, ml = 0, mh = 0;
+    for (let d = -w; d <= w; d++) {
+      const b = back + d;
+      if (b < 0 || b >= this.filled) continue;
+      const i = (((this.idx - 1 - b) % this.len) + this.len) % this.len;
+      if (this.odf[i] > mo) mo = this.odf[i];
+      if (this.low[i] > ml) ml = this.low[i];
+      if (this.high[i] > mh) mh = this.high[i];
+    }
+    this.slots.onset[r] = mo;
+    this.slots.low[r] = ml;
+    this.slots.high[r] = mh;
+    // chroma accumulated since the previous slot closed describes the interval that *ended* here,
+    // i.e. it belongs to the previous slot
+    if (this.slots.n > 0) {
+      const p = (this.slots.n - 1) % SLOT_RING;
+      for (let q = 0; q < 12; q++) this.slots.chroma[p * 12 + q] = this.chromaAcc[q];
+    }
+    for (let q = 0; q < 12; q++) this.slots.chroma[r * 12 + q] = this.chromaAcc[q];
+    this.chromaAcc.fill(0);
+    this.slotT[r] = slotTime;
+    this.slots.n++;
+
+    if (++this.slotsSinceMeter >= 4 && this.slots.n >= 16) {
+      this.slotsSinceMeter = 0;
+      this.updateMeter();
+    }
+  }
+
+  /**
+   * Is the pulse really half the beat? When a slow pulse has its halfway points hit about as hard as
+   * the pulse itself (a fast waltz, drum'n'bass), tap at twice the rate.
+   */
+  private checkLevel(f: SlotFeatures) {
+    if (this.bpm <= 0 || this.bpm >= 82) {
+      this.doubleCount = 0;
+      return;
+    }
+    // slots alternate pulse / halfway; which is which depends on the bar line → take the weaker half
+    let a = 0, b = 0;
+    for (let i = 0; i + 1 < f.n; i += 2) {
+      a += f.onset[i];
+      b += f.onset[i + 1];
+    }
+    const ratio = Math.max(a, b) > 0 ? Math.min(a, b) / Math.max(a, b) : 0;
+    const need = 0.3 + 0.32 * Math.max(0, Math.min(1, (this.bpm - 68) / 10));
+    this.doubleCount = ratio > need ? this.doubleCount + 1 : 0;
+    if (this.doubleCount >= 6) {
+      this.doubleCount = 0;
+      this.bpm *= 2;
+      this.period /= 2;
+      this.levelLock = this.bpm; // don't fall back to the slow level while this tempo lasts
+      this.slots.n = 0; // the grid changed; start the bar analysis over
+      this.barAnchor = NaN;
+      this.layout = { h: 8, offset: 0, accent: new Float32Array(8), beats: [0, 2, 4, 6] };
+    }
+  }
+
+  private updateMeter() {
+    // about 24 s of music, whatever the tempo
+    const { f, t0 } = this.ringSlots(Math.max(64, Math.min(SLOT_RING - 8, Math.round(24 / (this.period / 2)))));
+    let h = this.layout.h;
+    if (f.n >= 40) {
+      const est = estimateMeter(f);
+      this.meterConfidence += 0.3 * ((est.h === h ? est.confidence : 0) - this.meterConfidence);
+      // unusual meters need more evidence, for longer, than a switch between 3 and 4
+      const common = est.h === 8 || est.h === 6 || est.h === 3;
+      if (est.h !== h && est.confidence > (common ? 0.35 : 0.6)) {
+        if (est.h === this.pendingH) this.pendingHCount++;
+        else {
+          this.pendingH = est.h;
+          this.pendingHCount = 1;
+        }
+        if (this.pendingHCount >= (common ? 4 : 7)) {
+          h = est.h;
+          this.pendingHCount = 0;
+          this.pendingOffCount = 99; // take the new bar line at once
+        }
+      } else if (est.h === h) this.pendingHCount = 0;
+      else this.pendingHCount = Math.max(0, this.pendingHCount - 1);
+      this.checkLevel(f);
+    }
+    if (f.n < 2 * h) return;
+    const lay = layoutBars(f, h, 0, f.n, this.period / 2);
+    const absOff = lay.offset; // position within the unrolled window where bars start
+    let lastBar = f.n - 1 - ((((f.n - 1 - absOff) % h) + h) % h);
+    if (lastBar < 0) lastBar += h;
+    const barTime = this.slotT[(t0 + lastBar) % SLOT_RING];
+    const half = this.period / 2;
+    const cur = Number.isNaN(this.barAnchor) ? NaN : Math.round((barTime - this.barAnchor) / half);
+    const same = !Number.isNaN(cur) && h === this.layout.h && ((cur % h) + h) % h === 0;
+    if (same) {
+      this.pendingOffCount = 0;
+      this.barAnchor = barTime;
+      this.layout = { ...lay, offset: 0 };
+    } else {
+      const key = Number.isNaN(cur) ? 0 : ((cur % h) + h) % h;
+      if (key === this.pendingOff) this.pendingOffCount++;
+      else {
+        this.pendingOff = key;
+        this.pendingOffCount = Math.max(1, this.pendingOffCount > 50 ? this.pendingOffCount : 1);
+      }
+      // hysteresis: move the bar line only when the new position keeps winning
+      if (Number.isNaN(this.barAnchor) || this.pendingOffCount >= 3) {
+        this.barAnchor = barTime;
+        this.layout = { ...lay, offset: 0 };
+        this.pendingOffCount = 0;
+        this.pendingOff = -1;
+      }
+    }
   }
 
   private reestimate() {
@@ -220,6 +330,10 @@ export class LiveBeatTracker {
       return;
     }
     let bpm = est.bpm;
+    if (this.levelLock > 0) {
+      if (Math.abs(bpm * 2 - this.levelLock) / this.levelLock < 0.06) bpm *= 2;
+      else if (Math.abs(bpm - this.levelLock) / this.levelLock > 0.12) this.levelLock = 0; // tempo really changed
+    }
     // continuity: snap octave jumps back to the current tempo family, unless the new octave
     // persists (~2.5 s) and sits closer to the 120 BPM prior
     if (this.bpm > 0) {
@@ -246,6 +360,9 @@ export class LiveBeatTracker {
       if (rel < 0.03) {
         this.bpm += 0.25 * (bpm - this.bpm);
         this.pendingCount = 0;
+      } else if (est.best < 1.2 * est.scoreAt(this.bpm) && this.confidence > 0.3) {
+        // the tempo we are on still explains the last seconds nearly as well: stay
+        this.pendingCount = 0;
       } else if (Math.abs(bpm - this.pendingBpm) / bpm < 0.03) {
         if (++this.pendingCount >= 6) {
           this.bpm = bpm; // sustained new tempo (~1.5 s)
@@ -257,7 +374,9 @@ export class LiveBeatTracker {
       }
     }
     const P = 60 / this.bpm;
-    const Ph = P / this.hopSec;
+    // asymmetric meters (7/8 …) have no steady pulse at this level: lock the phase to the faster unit instead
+    const comb = this.layout.h % 2 ? P / 2 : P;
+    const Ph = comb / this.hopSec;
 
     // phase via comb correlation against the (smoothed) onset envelope, recent beats weighted more
     const n = this.filled;
@@ -288,16 +407,18 @@ export class LiveBeatTracker {
 
     if (this.period <= 0 || !wasConfident || Math.abs(P - this.period) / this.period > 0.08) {
       // re-base, keeping beat numbering roughly continuous
-      const k = this.lastBeatIndex >= 0 ? Math.round((lastBeat - this.anchor) / this.period) : 0;
       this.period = P;
-      this.anchor = lastBeat - k * P;
+      this.anchor = lastBeat;
     } else {
-      // PLL: steer phase toward the measured beat grid
-      const k = Math.round((lastBeat - this.anchor) / this.period);
-      const predicted = this.anchor + k * this.period;
-      const err = lastBeat - predicted;
+      // PLL: steer phase toward the measured grid
+      const k = Math.round((lastBeat - this.anchor) / comb);
+      const predicted = this.anchor + k * comb;
+      let err = lastBeat - predicted;
+      // the measured phase sometimes lands half a pulse away (off-beat accents, bars with an odd number
+      // of half-pulses). That is a different beat on the same grid, not a timing error: don't steer into it.
+      if (Math.abs(err) > comb / 4 + comb / 16) err -= Math.sign(err) * (comb / 2);
       this.period += 0.15 * (P - this.period);
-      this.anchor = predicted + 0.35 * err - k * this.period;
+      this.anchor = predicted + 0.35 * err;
     }
   }
 
@@ -314,11 +435,22 @@ export class LiveBeatTracker {
 
   /** beat phase info at an arbitrary (possibly future) time */
   phaseAt(t: number) {
-    if (this.bpm <= 0) return { beat: 0, phase: 0, since: 1e9, index: -1, barBeat: 0 };
-    const x = (t - this.anchor) / this.period;
-    const index = Math.floor(x);
-    const phase = x - index;
-    const barBeat = (((index - this.downbeatOffset) % 4) + 4) % 4;
-    return { beat: x, phase, since: phase * this.period, index, barBeat };
+    const lay = this.layout;
+    const nb = lay.beats.length;
+    if (this.bpm <= 0) return { beat: 0, phase: 0, since: 1e9, index: -1, barBeat: 0, beatsPerBar: nb };
+    const half = this.period / 2;
+    // bar line snapped onto the current half-pulse grid, so beat times stay as precise as the clock
+    let bar = Number.isNaN(this.barAnchor) ? this.anchor : this.barAnchor;
+    bar = this.anchor + Math.round((bar - this.anchor) / half) * half;
+    const u = (t - bar) / half; // half-pulses since a bar line
+    const inBar = ((u % lay.h) + lay.h) % lay.h;
+    let j = 0;
+    for (let q = 0; q < nb; q++) if (lay.beats[q] <= inBar + 1e-9) j = q;
+    const start = lay.beats[j];
+    const end = j + 1 < nb ? lay.beats[j + 1] : lay.h;
+    const phase = (inBar - start) / (end - start);
+    const since = (inBar - start) * half;
+    const index = t - since > this.lastBeatTime + 0.3 * this.period ? this.beatCount + 1 : this.beatCount;
+    return { beat: index + phase, phase, since, index, barBeat: j, beatsPerBar: nb };
   }
 }

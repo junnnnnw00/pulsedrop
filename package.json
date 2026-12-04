@@ -1,6 +1,6 @@
 {
   "name": "pulsedrop",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Milkdrop presets, beat-synced. A Winamp-style music visualizer for the web, macOS and Windows.",
@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc -p .",
-    "test": "tsx test/beat.test.ts",
+    "test": "tsx test/beat.test.ts && tsx test/meter.test.ts",
     "tauri": "tauri",
     "app": "tauri dev",
     "dist:mac": "tauri build --target universal-apple-darwin --bundles app,dmg",
@@ -16,7 +16,8 @@
     "patch-engine": "node scripts/patch-butterchurn.mjs",
     "build-presets": "node scripts/build-presets.mjs",
     "build-profiler": "vite build --mode profile",
-    "subset-fonts": "python3 scripts/subset-fonts.py"
+    "subset-fonts": "python3 scripts/subset-fonts.py",
+    "analyze": "tsx scripts/analyze.ts"
   },
   "devDependencies": {
     "@tauri-apps/api": "^2.13.0",

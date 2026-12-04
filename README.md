@@ -41,6 +41,8 @@ Pulsedrop keeps the presets exactly as their authors wrote them and adds a beat 
 
 - **The whole library.** Every [butterchurn](https://github.com/jberg/butterchurn) pack, merged and de-duplicated: v3 EEL presets compiled to WASM and the v2 converted set. 1,829 presets; 67 that render black or freeze are flagged and skipped.
 - **A beat tracker that predicts.** Onset autocorrelation with a tempo prior, comb-filter phase and a PLL beat clock that compensates for its own analysis delay. Downbeats come from chroma changes and kick evidence. Drops are caught within about 20 ms.
+- **It counts in more than four.** The bar length is estimated, not assumed: 3/4, 5/4, 6/4, 7/4 and asymmetric meters such as 5/8, 7/8 (2+2+3 or 3+2+2), 9/8, 11/8. The beat LEDs show as many beats as the bar has, and a section that changes meter gets its own count.
+- **It hears the form.** Sections are found bar by bar, and a section that comes back is recognized as the same one (A B A B C B). When the chorus returns, so does the scene it had.
 - **Scenes that fit the song.** Every preset was rendered headlessly and measured for motion, brightness, saturation, detail, beat response and hue. The director scores presets against the music's energy and brightness, switches on phrase and section boundaries, and hard-cuts on drops.
 - **No hitches.** The next preset's shaders compile in the background (`KHR_parallel_shader_compile`) and are committed on the downbeat. A per-frame canvas copy and a GPU program leak in the engine are patched out, and resolution adapts to hold the frame rate.
 - **Milkdrop's own audio variables, sharper.** `bass/mid/treb` keep Milkdrop's scale (≈1.0 on average), so presets behave as authored. The *beat boost* slider adds zoom, rotation and warp pulses on top; at 0% you get stock Milkdrop.
@@ -133,7 +135,7 @@ flowchart LR
   S2 --> P
   S3 --> P
   P["PCM blocks<br/>AudioWorklet, or a Tauri IPC channel"] --> F["Features<br/>FFT 2048 / hop 512<br/>log flux · bands · chroma"]
-  F --> M["MusicAnalyzer<br/>bass/mid/treb · tempo · PLL beat clock<br/>downbeats · drops · sections"]
+  F --> M["MusicAnalyzer<br/>bass/mid/treb · tempo · PLL beat clock<br/>meter · bar lines · drops · sections that return"]
   M --> D["Director<br/>preset profiles × music<br/>Gumbel sampling"]
   M --> E["Engine<br/>butterchurn (WebGL2)<br/>+ beat FX"]
   D -- "compile next preset<br/>in the background" --> E
@@ -151,22 +153,63 @@ From each hop: log-compressed spectral flux with a SuperFlux-style max filter (v
 
 - **Tempo.** Autocorrelation of a Gaussian-smoothed onset function, with harmonic support (`ac[lag] + ½·ac[2·lag] + ¼·ac[lag/2]`) and a log-Gaussian tempo prior. Smoothing before autocorrelation fixed a nasty half-tempo lock caused by integer-lag quantization.
 - **Phase.** A comb filter picks the phase, and a PLL beat clock runs from there. The clock compensates for the analysis window's delay (−1,024/sr), so `beatPhase` describes *now*, not 23 ms ago.
-- **Bars.** Downbeats are where chroma changes and kick evidence agree, both z-scored against running statistics, with hysteresis so the bar line doesn't wander.
+- **Tempo level.** A slow pulse whose halfway points are hit about as hard as the pulse is really a beat at twice the rate (a 150 BPM waltz, 136 BPM drum'n'bass), so the tracker moves up a level.
+- **Meter.** Music repeats bar by bar. On a grid of half-pulses, `meter.ts` measures how much the accent pattern (onsets, low end, high end) and the harmony (chroma, and where it changes) resemble themselves at every lag, then asks which bar length explains the peaks: 3 to 14 half-pulses, so both 7/4 and 7/8 are candidates. A two- or four-bar chord loop must not pass for one long bar, so a longer bar only wins when the shorter one's multiples are not rhythmic peaks.
+- **Bar line and grouping.** The bar starts where harmony changes and the low end hits. In asymmetric meters the accent profile picks the grouping (2+2+3 vs 3+2+2), and those group starts are the beats the visuals pulse on. With an odd number of half-pulses per bar there is no steady pulse at the beat level, so the PLL locks to the faster unit instead.
+- **Sections.** Every bar gets a fingerprint (loudness, brightness, low-end share, onset density, 12-band spectral shape, chroma). A boundary is where the four or eight bars after a bar line differ from those before it by more than this track's own bar-to-bar variation. Live, the same test runs two bars behind, and two bars into each new section its fingerprint is compared with the sections heard so far.
 - **Drops.** A fast path watches a bass peak envelope against a 0.2 s delay line. On test music it flags the drop 20 ms after the true onset. Slower novelty, break and section events come from longer windows.
-- **Offline (export).** Ellis-style dynamic-programming beat tracking over the whole song, an octave vote to settle 70 vs 140, chroma downbeats, then a checkerboard-kernel self-similarity novelty curve at bar resolution for section boundaries.
+- **Offline (export).** Ellis-style dynamic-programming beat tracking over the whole song, an octave vote to settle 70 vs 140, then the same meter and section analysis with the whole track in view: a meter per section, sections labeled by what repeats, and a guess at verse / chorus / bridge / break from repetition and energy.
 
-`npm test` synthesizes music with a known beat grid (house, a drop, swung hip-hop, DnB, 70 BPM, trap) and scores the tracker:
+`npm test` synthesizes music with known answers and scores both the live and the offline analyzers.
 
-| Track | Live BPM | Live beat error (median) | Downbeats | Offline BPM |
-|---|---|---|---|---|
-| 128 house | 127.8 | 4 ms | 100% | 127.9 |
-| 128 house, drop at 24 s | 127.8 | 2 ms | 100% | 127.9, drop flagged at 24.30 s (true 24.28 s) |
-| 92 hip-hop, swing | 92.0 | 6 ms | 100% | 92.0 |
-| 70 slow | 70.1 | 11 ms | 100% | 70.1 |
-| 140 trap | 140.0 | 9 ms | 100% | 140.0 |
-| **174 DnB** | **87.0** | 4 ms | **0%** | **87.0** |
+Beat timing (4/4):
 
-DnB locks to half tempo and loses the bar line. [That's an open problem](#where-to-start).
+| Track | Live BPM | Live beat error (median) | Live downbeats |
+|---|---|---|---|
+| 128 house | 127.8 | 4 ms | 100% |
+| 128 house, drop at 24 s | 127.8 | 2 ms | 100%, drop flagged at 24.30 s (true 24.28 s) |
+| 92 hip-hop, swing | 92.0 | 6 ms | 100% |
+| 70 slow | 70.1 | 11 ms | 100% |
+| 140 trap | 140.0 | 9 ms | 100% |
+| 174 DnB | 87.0 (half) | 3 ms | 100% |
+
+Meter (offline and live both have to name the meter and put ≥ 90% / 80% of bar lines within 70–80 ms):
+
+| Written as | Result | Counted |
+|---|---|---|
+| 4/4 at 90 and 120 | 4/4 | 4 |
+| 3/4 at 100 and 150 | 3/4 | 3 |
+| 5/4 (3+2) at 140 | 5/4 | 5 |
+| 7/4 at 150 | 7/4 | 7 |
+| 5/8 (3+2) | 5/8 | 2 |
+| 7/8 (2+2+3) and (3+2+2) | 7/8 | 3, grouped as written |
+| 9/8 (2+2+2+3) | 9/8 | 4 |
+| 6/8 (3+3) | reported as 4/4 over two bars | 2 per bar, which is how 6/8 is felt |
+| 4/4 → 7/8 → 4/4 | each section gets its meter | |
+
+Form: `A A B A B C B B`, `A B A B C B` in 3/4 and `A B A C A B A` come back with every boundary within a bar and every repeat given the same letter.
+
+Synthetic music is the easy case. On 22 real tracks (a waltz, ragtime, drum'n'bass, a folk song, orchestral pieces, 15 game-soundtrack cues; all CC-licensed, not in this repo) the offline tempo lands within 3% of librosa's on 19, the waltz comes out as 3/4 at 150 BPM, and once settled the live meter holds on all but one track. Known weak spots:
+
+- **Rubato** (the orchestral Hungarian Dance): no stable pulse, so no meter worth showing.
+- **Unusual meters take a while live**: about 20 to 40 s of evidence before the count changes, because a wrong 7/8 is worse than a late one.
+- **Meter changes every few bars** (a lot of math rock): the live window is ~24 s, so quick alternations average out to the dominant meter. Export handles it per section, not per bar.
+- **Walls of sound** (shoegaze): soft onsets mean low beat confidence; visuals then follow the actual low-end attacks and section changes instead of the predicted beat.
+
+Check your own library:
+
+```bash
+npm run analyze -- "song.mp3" --live     # needs ffmpeg
+```
+
+```
+stx_theme.wav  2:17.4  80.1 BPM  meter 4/4 (conf 1.00)  45 bars
+  form: A B A B A B
+   0:00.0  A verse     3 bars  4/4   energy 0.49 ##########
+   0:09.8  B chorus   11 bars  4/4   energy 0.62 ############
+   0:42.8  A verse     4 bars  4/4   energy 0.39 ########
+   …
+```
 
 ### Picking scenes
 
@@ -205,7 +248,8 @@ At each switch, the director scores every eligible preset against the current en
 git clone https://github.com/junnnnnw00/pulsedrop && cd pulsedrop
 npm ci
 npm run dev          # http://localhost:5173   (?lang=en or ?lang=ko to force a language)
-npm test             # beat-tracking accuracy on synthetic music
+npm test             # beat, meter and form accuracy on synthetic music
+npm run analyze -- song.mp3 --live   # what does it hear in a real song?
 npm run build        # dist/index.html: one self-contained file, works offline
 ```
 
@@ -233,7 +277,8 @@ P.switchLog                         // why and when every scene changed
 
 ```
 src/
-  audio/      fft, features (flux, bands, chroma), beat (tempo + PLL), music (live analyzer), offline (DP tracker, sections), live (sources)
+  audio/      fft, features (flux, bands, chroma), beat (tempo + PLL), meter (bar length, bar line, grouping), structure (sections, repeats),
+              music (live analyzer), offline (whole-track analysis), live (sources)
   director/   library (presets, profiles, favorites), director (scoring, switching)
   engine/     engine (butterchurn wrapper, beat FX), touch
   export/     exporter (plan + render + mux)
@@ -244,8 +289,8 @@ src/
   vendor/     patched butterchurn (generated)
   presets/    library.json.gz, index, profile ranks (generated)
 src-tauri/    Rust: system audio, dialogs, Apple Music/Spotify, window pinning
-scripts/      patch-butterchurn, build-presets, profile-to-ranks, subset-fonts, make-icon
-test/         synthetic music + beat-tracker scoring
+scripts/      analyze (CLI: tempo, meter, form of any audio file), patch-butterchurn, build-presets, profile-to-ranks, subset-fonts, make-icon
+test/         synthetic music with known beats, meters and forms; scoring
 ```
 
 ### Where to start
@@ -254,7 +299,9 @@ test/         synthetic music + beat-tracker scoring
 |---|---|---|
 | 🟢 | Translate the UI into your language. It's one dictionary. | `src/i18n.ts` |
 | 🟢 | Hand-pick favorite presets for a "best of" pack. | `src/director/library.ts` |
-| 🟡 | **Fix DnB.** 174 BPM locks to 87 and downbeats drop to 0%. Half-time drums are the classic trap; there's a failing case in `npm test` waiting for you. | `src/audio/beat.ts` |
+| 🟡 | **Run `npm run analyze` on music you know and report where it's wrong.** Math rock, shoegaze, jazz, anything with rubato. A track name, the true meter and the output is a great issue. | `src/audio/meter.ts`, `structure.ts` |
+| 🟡 | Bar-by-bar meter changes (7/8 | 4/4 | 7/8 …): the estimator assumes one meter per ~24 s window. | `src/audio/meter.ts` |
+| 🟡 | Compound meters: 6/8 and 12/8 are counted right but labeled 4/4. Detect the triplet subdivision and name them. | `src/audio/meter.ts` |
 | 🟡 | Now playing on Windows via `GlobalSystemMediaTransportControlsSessionManager`: Spotify, browsers, anything that shows up in the volume flyout. | `src-tauri/src/lib.rs` |
 | 🟡 | Ship a Linux build: the capture crate already speaks PipeWire/PulseAudio. | `.github/workflows/release.yml` |
 | 🟡 | MIDI / OSC control for VJ sets: next preset, hard cut, beat boost on knobs. | `src/main.ts` |
@@ -284,6 +331,8 @@ Pulsedrop's own code is MIT.
 
 - **프리셋은 원본 그대로.** butterchurn 팩 전부(v3 EEL은 WASM으로, v2 변환본 포함)를 합쳤습니다. 까맣게 나오거나 멈추는 67개는 자동으로 뺍니다.
 - **다음 박을 예측하는 비트 트래커.** 온셋 자기상관 + 템포 사전분포, 콤 필터 위상, 분석 지연까지 보정하는 PLL 박자 시계. 다운비트는 화성 변화와 킥으로 찾고, 드롭은 약 20 ms 안에 잡습니다.
+- **4박만 세지 않습니다.** 마디 길이를 추정합니다: 3/4, 5/4, 7/4, 그리고 5/8, 7/8(2+2+3, 3+2+2), 9/8 같은 변박. 박자 LED도 마디의 박 수만큼 켜집니다.
+- **곡 구성을 듣습니다.** 마디 단위로 섹션을 찾고, 돌아온 섹션을 같은 섹션으로 알아봅니다(A B A B C B). 코러스가 돌아오면 그때의 장면도 돌아옵니다.
 - **곡에 맞는 장면.** 모든 프리셋을 헤드리스로 렌더링해 움직임, 밝기, 채도, 디테일, 비트 반응, 색상을 측정해 뒀습니다. 디렉터는 곡의 에너지와 밝기에 맞춰 고르고, 프레이즈와 섹션 경계에서 바꾸고, 드롭에서는 하드컷합니다.
 - **끊김 없음.** 다음 프리셋 셰이더는 백그라운드에서 미리 컴파일해 두었다가 다운비트에 맞춰 바꿉니다.
 - **공유 창 없는 시스템 오디오.** 앱에서는 macOS 14.2+ Core Audio 프로세스 탭, Windows는 WASAPI 루프백으로 바로 받습니다.
@@ -304,8 +353,8 @@ Pulsedrop's own code is MIT.
 
 ```bash
 npm ci && npm run dev    # http://localhost:5173
-npm test                 # 합성 음악으로 비트 트래커 채점
+npm test                 # 합성 음악으로 비트, 박자표, 곡 구성 채점
 npm run app              # 데스크톱 앱 (Rust 필요)
 ```
 
-손대기 좋은 곳: UI 번역(`src/i18n.ts`), **DnB 반박자 문제**(174 BPM이 87로 잡히고 다운비트 0%, `npm test`에 실패 케이스가 있음), Windows 곡 제목 표시(GSMTC), Linux 빌드, MIDI/OSC 컨트롤. 이슈와 PR 환영합니다. 비트 트래커를 고쳤다면 전후 `npm test` 결과를 같이 붙여 주세요.
+손대기 좋은 곳: UI 번역(`src/i18n.ts`), **아는 곡을 `npm run analyze -- 곡.mp3 --live`로 돌려 보고 틀린 곳 제보**(매스록, 슈게이즈, 재즈 환영), 마디마다 바뀌는 변박, Windows 곡 제목 표시(GSMTC), Linux 빌드, MIDI/OSC 컨트롤. 이슈와 PR 환영합니다. 비트 트래커를 고쳤다면 전후 `npm test` 결과를 같이 붙여 주세요.

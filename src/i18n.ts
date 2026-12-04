@@ -9,7 +9,7 @@ const EN: Record<string, string> = {
   // ---- bar
   '비주얼라이저': 'Visualizer',
   '끌어서 옮기기': 'Drag to move',
-  '스펙트럼, 지금 곡 또는 프리셋, 마디 안 박자 위치, BPM': 'Spectrum, current song or preset, beat within the bar, BPM',
+  '스펙트럼, 지금 곡 또는 프리셋, 박자표와 곡 섹션, 마디 안 박자 위치, BPM': 'Spectrum, current song or preset, time signature and song section, beat within the bar, BPM',
   '곡': 'Track',
   '이전 곡 (Z)': 'Previous track (Z)',
   '이전 곡': 'Previous track',
@@ -152,8 +152,8 @@ const EN: Record<string, string> = {
   '파일 마무리 중': 'Finishing the file',
   '완료': 'Done',
   '  남은 시간 {t}': '  {t} left',
-  '{bpm} BPM, 섹션 {s}개, 장면 {p}개 (하드컷 {c}번). {w}×{h} {fps}fps, {codec} + {acodec}.':
-    '{bpm} BPM, {s}, {p} ({c}). {w}×{h} {fps} fps, {codec} + {acodec}.',
+  '{bpm} BPM {meter}, 구성 {form}, 장면 {p}개 (하드컷 {c}번). {w}×{h} {fps}fps, {codec} + {acodec}.':
+    '{bpm} BPM in {meter}, form {form}, {p} ({c}). {w}×{h} {fps} fps, {codec} + {acodec}.',
   ' {p}에 저장했어요.': ' Saved to {p}.',
   '영상 만들기에 실패했어요: {e}': 'Video export failed: {e}',
   '이 브라우저에서 사용할 수 있는 비디오 인코더가 없어요.': 'No video encoder is available in this browser.',

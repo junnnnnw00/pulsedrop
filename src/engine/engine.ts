@@ -26,8 +26,8 @@ export interface BeatFxSettings {
 
 const NEUTRAL: MusicFrame = {
   t: 0, bass: 1, mid: 1, treb: 1, bass_att: 1, mid_att: 1, treb_att: 1,
-  bpm: 0, beatConf: 0, beatPhase: 0, beatIndex: 0, barBeat: 0, beatPulse: 0, barPulse: 0,
-  flash: 0, energy: 0, level: 0, brightness: 0.5, percussive: 0, silence: true,
+  bpm: 0, beatConf: 0, beatPhase: 0, beatIndex: 0, barBeat: 0, beatsPerBar: 4, beatPulse: 0, barPulse: 0,
+  flash: 0, energy: 0, level: 0, brightness: 0.5, percussive: 0, silence: true, section: '', meter: '4/4',
 };
 
 export class Engine {

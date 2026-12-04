@@ -1,12 +1,13 @@
 import { HopAnalyzer, MilkdropLevels, type HopFrame } from './features';
 import { LiveBeatTracker } from './beat';
+import { NUM_LOG_BANDS } from './features';
 
 export type LevelsMode = 'enhanced' | 'classic';
 
 export interface BeatSource {
   bpm: number;
   confidence: number;
-  phaseAt(t: number): { beat: number; phase: number; since: number; index: number; barBeat: number };
+  phaseAt(t: number): { beat: number; phase: number; since: number; index: number; barBeat: number; beatsPerBar: number };
 }
 
 export interface MusicFrame {
@@ -17,7 +18,8 @@ export interface MusicFrame {
   beatConf: number;
   beatPhase: number; // 0..1
   beatIndex: number;
-  barBeat: number; // 0..3 (0 = downbeat)
+  barBeat: number; // 0..beatsPerBar-1 (0 = downbeat)
+  beatsPerBar: number; // 3 for a waltz, 4 for common time, 3 for 7/8 counted 2+2+3 …
   beatPulse: number; // 0..1, decays after each (predicted) beat
   barPulse: number; // 0..1 on downbeats only
   flash: number; // 0..1 after drops
@@ -26,13 +28,20 @@ export interface MusicFrame {
   brightness: number; // 0..1 spectral centroid
   percussive: number; // 0..1
   silence: boolean;
+  /** letter of the current section; the same letter comes back when the same material returns */
+  section: string;
+  /** time signature as text, e.g. "4/4", "7/8" */
+  meter: string;
 }
 
-export type MusicEventType = 'section' | 'drop' | 'break';
+/** 'ident': two bars into a new section, which earlier section (if any) it sounds like */
+export type MusicEventType = 'section' | 'drop' | 'break' | 'ident';
 export interface MusicEvent {
   type: MusicEventType;
   t: number;
   strength: number;
+  /** section events: a letter that comes back when the same material returns */
+  label?: string;
 }
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -58,6 +67,7 @@ export class MusicAnalyzer {
   // onset detection
   private odfMean = 0;
   private lowMean = 0;
+  private highMean = 0;
   private oMean = 0;
   private oVar = 0.01;
   private oPrev = 0;
@@ -96,7 +106,31 @@ export class MusicAnalyzer {
   private noveltyPrev = 0;
   private now = 0;
 
-  onHop?: (f: HopFrame, a: MusicAnalyzer, odf: number, low: number) => void;
+  // ----- bar-level memory: section changes the fast detectors miss, and sections that come back -----
+  private static readonly T = 4 + NUM_LOG_BANDS;
+  private barPw = 0;
+  private barCen = 0;
+  private barBass = 0;
+  private barOn = 0;
+  private barBands = new Float32Array(NUM_LOG_BANDS);
+  private barChroma = new Float32Array(12);
+  private barHops = 0;
+  private barStartT = 0;
+  private lastDownIndex = -1;
+  private barVecs: Float32Array[] = []; // per closed bar: z-scored timbre (T) + chroma (12)
+  private barRaw: Float32Array[] = [];
+  private tMean = new Float32Array(MusicAnalyzer.T);
+  private tVar = new Float32Array(MusicAnalyzer.T).fill(1);
+  private boundaryBar = 0; // index of the first bar of the current section
+  private identAt = -1;
+  private barNovPrev = 0;
+  private barNovFloor = 0.4;
+  private breakHold = 0;
+  private fingerprints: { label: string; mean: Float32Array; bars: number }[] = [];
+  /** letter of the section playing now ('' until the first one is identified) */
+  sectionLabel = '';
+
+  onHop?: (f: HopFrame, a: MusicAnalyzer, odf: number, low: number, high: number) => void;
 
   constructor(sampleRate: number) {
     this.hop = new HopAnalyzer(sampleRate);
@@ -128,7 +162,9 @@ export class MusicAnalyzer {
     this.lowMean = ema(this.lowMean, f.fluxLow, dt, 0.5);
     const low = Math.max(0, f.fluxLow - this.lowMean);
     // onsets peak when they reach the centre of the analysis window → report beat times there
-    this.tracker.push(odf, low, t - this.winDelay, f.chroma);
+    this.highMean = ema(this.highMean, f.fluxHigh, dt, 0.5);
+    const high = Math.max(0, f.fluxHigh - this.highMean);
+    this.tracker.push(odf, low, t - this.winDelay, f.chroma, high);
 
     // peak picking (one hop delay)
     const dev = this.oPrev - this.oMean;
@@ -210,7 +246,9 @@ export class MusicAnalyzer {
         this.flashT = t;
         this.events.push({ type: 'drop', t, strength: dropScore });
       }
-      if (jumpDb < -7 && t - this.lastBreak > 8) {
+      // a break is a drop in level that lasts, not the gap before the next phrase
+      this.breakHold = jumpDb < -7 ? this.breakHold + dt : 0;
+      if (this.breakHold > 0.45 && t - this.lastBreak > 8) {
         this.lastBreak = t;
         this.events.push({ type: 'break', t, strength: -jumpDb / 6 });
       }
@@ -218,7 +256,9 @@ export class MusicAnalyzer {
     this.noveltyPrev = nov;
     this.dbSlow = this.dbSlow < -80 ? this.dbShort : ema(this.dbSlow, this.dbShort, dt, 3);
 
-    this.onHop?.(f, this, odf, low);
+    this.trackBars(f, odf, t, silent);
+
+    this.onHop?.(f, this, odf, low, high);
   }
 
   /** Build the per-render-frame state at visual time `t` (may be slightly ahead of analysis time). */
@@ -250,6 +290,7 @@ export class MusicAnalyzer {
     o.beatPhase = ph.phase;
     o.beatIndex = ph.index;
     o.barBeat = ph.barBeat;
+    o.beatsPerBar = ph.beatsPerBar;
     o.beatPulse = beatPulse;
     o.barPulse = ph.barBeat === 0 ? beatPulse : 0;
     o.flash = flash;
@@ -258,7 +299,175 @@ export class MusicAnalyzer {
     o.brightness = this.brightness;
     o.percussive = this.percussive;
     o.silence = this.dbShort < -58;
+    o.section = this.sectionLabel;
+    o.meter = this.beatSource === this.tracker ? this.tracker.meter : (this.beatSource as any).meterAt?.(t) ?? '4/4';
     return o;
+  }
+
+  // ------------------------------------------------------------------ bars and sections
+  private trackBars(f: HopFrame, odf: number, t: number, silent: boolean) {
+    this.barPw += f.rms * f.rms;
+    this.barCen += Math.log2(Math.max(50, f.centroid));
+    this.barBass += f.bassRatio;
+    this.barOn += odf;
+    for (let q = 0; q < NUM_LOG_BANDS; q++) this.barBands[q] += f.logBands[q];
+    for (let q = 0; q < 12; q++) this.barChroma[q] += f.chroma[q];
+    this.barHops++;
+    // a boundary reported by the fast detectors this hop starts a new section at the bar being recorded
+    for (let i = this.events.length - 1; i >= 0 && this.events[i].t === t; i--) {
+      const e = this.events[i];
+      if (e.type !== 'ident') this.markBoundary(this.barVecs.length, e);
+    }
+    // bar line? (without a beat: every 2 s, so beatless music still gets sections)
+    const ph = this.tracker.phaseAt(t - this.winDelay);
+    const beatOk = this.tracker.confidence > 0.25 && this.tracker.bpm > 0;
+    let close = false;
+    if (beatOk) {
+      if (ph.barBeat === 0 && ph.index !== this.lastDownIndex && t - this.barStartT > 0.8) {
+        close = true;
+        this.lastDownIndex = ph.index;
+      } else if (t - this.barStartT > 6) close = true;
+    } else if (t - this.barStartT > 2) close = true;
+    if (!close) return;
+    const n = this.barHops;
+    const T = MusicAnalyzer.T;
+    if (n > 8 && !silent) {
+      const raw = new Float32Array(T + 12);
+      raw[0] = 10 * Math.log10(this.barPw / n + 1e-12);
+      raw[1] = this.barCen / n;
+      raw[2] = this.barBass / n;
+      raw[3] = this.barOn / n;
+      let bm = 0;
+      for (let q = 0; q < NUM_LOG_BANDS; q++) bm += this.barBands[q] / n;
+      bm /= NUM_LOG_BANDS;
+      for (let q = 0; q < NUM_LOG_BANDS; q++) raw[4 + q] = this.barBands[q] / n - bm;
+      let cn = 0;
+      for (let q = 0; q < 12; q++) cn += this.barChroma[q] ** 2;
+      cn = Math.sqrt(cn) || 1;
+      for (let q = 0; q < 12; q++) raw[T + q] = this.barChroma[q] / cn;
+      // running normalisation of the timbre part (so "different" means different for *this* music)
+      const k = this.barRaw.length + 1;
+      const a = Math.max(1 / 96, 1 / k);
+      for (let d = 0; d < T; d++) {
+        const dv = raw[d] - this.tMean[d];
+        this.tMean[d] += a * dv;
+        this.tVar[d] += a * (dv * dv - this.tVar[d]);
+      }
+      this.barRaw.push(raw);
+      this.barVecs.push(this.normBar(raw));
+      if (this.barRaw.length > 400) {
+        // keep indices stable: drop nothing, just stop growing memory for very long sessions
+        this.barRaw.splice(0, 200);
+        this.barVecs.splice(0, 200);
+        this.boundaryBar = Math.max(0, this.boundaryBar - 200);
+        if (this.identAt >= 0) this.identAt = Math.max(0, this.identAt - 200);
+      }
+      this.onBarClosed(t);
+    }
+    this.barPw = this.barCen = this.barBass = this.barOn = 0;
+    this.barBands.fill(0);
+    this.barChroma.fill(0);
+    this.barHops = 0;
+    this.barStartT = t;
+  }
+
+  private normBar(raw: Float32Array) {
+    const T = MusicAnalyzer.T;
+    const v = new Float32Array(T + 12);
+    for (let d = 0; d < T; d++) v[d] = (raw[d] - this.tMean[d]) / Math.sqrt(this.tVar[d] + 1e-6);
+    v[0] *= 2; // loudness and brightness are what a listener hears first
+    v[1] *= 1.5;
+    for (let q = 0; q < 12; q++) v[T + q] = raw[T + q];
+    return v;
+  }
+
+  private meanBars(a: number, b: number) {
+    const T = MusicAnalyzer.T;
+    const m = new Float32Array(T + 12);
+    const cnt = Math.max(1, b - a);
+    // re-normalise from the raw values with today's statistics (early bars were scaled with little data)
+    for (let i = a; i < b; i++) {
+      const v = this.normBar(this.barRaw[i]);
+      for (let d = 0; d < T + 12; d++) m[d] += v[d] / cnt;
+    }
+    return m;
+  }
+
+  /** distance between two bar-group means: timbre in standard deviations plus harmony */
+  private static dist(x: Float32Array, y: Float32Array) {
+    const T = MusicAnalyzer.T;
+    let d2 = 0, dot = 0, na = 0, nb = 0;
+    for (let d = 0; d < T; d++) d2 += (x[d] - y[d]) ** 2;
+    for (let q = T; q < T + 12; q++) {
+      dot += x[q] * y[q];
+      na += x[q] * x[q];
+      nb += y[q] * y[q];
+    }
+    return Math.sqrt(d2 / T) + 2 * (1 - (na > 0 && nb > 0 ? dot / Math.sqrt(na * nb) : 0));
+  }
+
+  private markBoundary(bar: number, e: MusicEvent) {
+    if (bar - this.boundaryBar < 2 && this.identAt >= 0) return; // same boundary seen twice
+    this.closeSection(bar);
+    this.boundaryBar = bar;
+    this.identAt = bar + 2;
+    // first guess: sections tend to alternate, so expect the one that followed this one last time
+    if (!e.label) {
+      const cur = this.sectionLabel;
+      const order = this.fingerprints.map((x) => x.label);
+      const i = order.lastIndexOf(cur, order.length - 2);
+      if (cur && i >= 0 && i + 1 < order.length) e.label = order[i + 1];
+    }
+  }
+
+  private closeSection(endBar: number) {
+    if (endBar - this.boundaryBar < 2 || !this.sectionLabel) return;
+    const mean = this.meanBars(Math.min(endBar - 1, this.boundaryBar + 1), endBar);
+    this.fingerprints.push({ label: this.sectionLabel, mean, bars: endBar - this.boundaryBar });
+    if (this.fingerprints.length > 64) this.fingerprints.shift();
+  }
+
+  private onBarClosed(t: number) {
+    const b = this.barVecs.length; // bars closed so far
+    // ----- change between the 4 bars before the last two and the last two -----
+    if (b >= 9 && b - 2 - this.boundaryBar >= 3) {
+      const nov = MusicAnalyzer.dist(this.meanBars(b - 6, b - 2), this.meanBars(b - 2, b));
+      // running ~30th percentile = how much this music changes from bar to bar anyway
+      this.barNovFloor += nov < this.barNovFloor ? -0.021 : 0.009;
+      const thr = Math.max(0.7, 1.25 * this.barNovFloor + 0.2);
+      if (nov > thr && nov >= this.barNovPrev && this.identAt < 0) {
+        const recent = t - Math.max(this.lastSection, this.lastDrop, this.lastBreak) < 2 * (t - this.barStartT) + 1;
+        const e: MusicEvent = { type: 'section', t, strength: nov / thr };
+        this.markBoundary(b - 2, e);
+        this.identAt = b; // the two bars after the boundary are already here
+        if (!recent) {
+          this.lastSection = t;
+          this.events.push(e);
+        }
+      }
+      this.barNovPrev = nov;
+    }
+    // ----- two bars into a section: have we heard this before? -----
+    if (this.identAt >= 0 && b >= this.identAt) {
+      this.identAt = -1;
+      const from = Math.min(b - 1, this.boundaryBar);
+      const cur = this.meanBars(from, b);
+      let best = '', bd = Infinity;
+      for (const fp of this.fingerprints) {
+        const d = MusicAnalyzer.dist(cur, fp.mean);
+        if (d < bd) {
+          bd = d;
+          best = fp.label;
+        }
+      }
+      const known = bd < Math.max(0.62, 1.1 * this.barNovFloor);
+      const label = known ? best : String.fromCharCode(65 + Math.min(25, new Set(this.fingerprints.map((x) => x.label).concat(this.sectionLabel ? [this.sectionLabel] : [])).size));
+      this.sectionLabel = label;
+this.events.push({ type: 'ident', t, strength: known ? 1 - bd : 0, label });
+    } else if (!this.sectionLabel && b >= 2) {
+      this.sectionLabel = 'A';
+      this.events.push({ type: 'ident', t, strength: 0, label: 'A' });
+    }
   }
 
   drainEvents() {
