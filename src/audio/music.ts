@@ -35,13 +35,15 @@ export interface MusicFrame {
 }
 
 /** 'ident': two bars into a new section, which earlier section (if any) it sounds like */
-export type MusicEventType = 'section' | 'drop' | 'break' | 'ident';
+export type MusicEventType = 'section' | 'drop' | 'break' | 'ident' | 'song';
 export interface MusicEvent {
   type: MusicEventType;
   t: number;
   strength: number;
   /** section events: a letter that comes back when the same material returns */
   label?: string;
+  /** a jump in the sound alone, not confirmed against the bars around it */
+  coarse?: boolean;
 }
 
 /** what MusicAnalyzer needs from a streaming beat model (see beatlive.ts) */
@@ -149,6 +151,49 @@ export class MusicAnalyzer {
   private fingerprints: { label: string; mean: Float32Array; bars: number }[] = [];
   /** letter of the section playing now ('' until the first one is identified) */
   sectionLabel = '';
+
+  private silentFor = 0;
+  private bpmSeen = 0;
+  private bpmChanges: number[] = [];
+  private playedFor = 0;
+
+  /**
+   * Forget what was learned from the previous song — tempo, meter, bar memory, sections, loudness reference —
+   * so the next one is heard on its own terms. Called on a gap of silence, and by the app when the player
+   * reports a new track.
+   */
+  newSong() {
+    const t = this.hop.time;
+    if (t - this.songStart < 5) return;
+    this.songStart = t;
+    const tr = new LiveBeatTracker(this.nn ? 1 / 50 : this.hopSec);
+    tr.learned = !!this.nn;
+    tr.onBeat = this.tracker.onBeat;
+    if (this.beatSource === this.tracker) this.beatSource = tr;
+    this.tracker = tr;
+    this.lastDownIndex = -1;
+    this.barVecs = [];
+    this.barRaw = [];
+    this.fingerprints = [];
+    this.tMean.fill(0);
+    this.tVar.fill(1);
+    this.boundaryBar = 0;
+    this.identAt = -1;
+    this.barNovPrev = 0;
+    this.barNovFloor = 0.4;
+    this.sectionLabel = '';
+    this.barPw = this.barCen = this.barBass = this.barOn = this.barHops = 0;
+    this.barBands.fill(0);
+    this.barChroma.fill(0);
+    this.barStartT = t;
+    this.dbHi = this.dbMid;
+    this.musicStart = -1;
+    this.bpmSeen = 0;
+    this.bpmChanges = [];
+    this.lastSection = t;
+    this.events.push({ type: 'song', t, strength: 1 });
+  }
+  private songStart = -100;
 
   onHop?: (f: HopFrame, a: MusicAnalyzer, odf: number, low: number, high: number) => void;
 
@@ -265,13 +310,21 @@ export class MusicAnalyzer {
     this.dbShort = ema(this.dbShort, db, dt, 0.3);
     this.dbMid = ema(this.dbMid, db, dt, 2);
     if (this.dbMid > this.dbHi) this.dbHi = this.dbMid;
-    else this.dbHi -= dt / 8; // release 1 dB / 8 s
+    else this.dbHi -= dt / 30; // release 1 dB / 30 s: a quiet passage stays quiet against the loud ones of the same song
     if (this.dbHi < -60) this.dbHi = -60;
     // loudness: relative to the recent peak (adapts to any volume) blended with absolute level
     const rel = clamp01((this.dbMid - (this.dbHi - 18)) / 18);
     const abs = clamp01((this.dbMid + 40) / 28); // −40 dBFS → 0, −12 dBFS → 1
     this.level = 0.55 * rel + 0.45 * abs;
     const silent = this.dbShort < -58;
+    // a real gap of silence between two stretches of music is a new song: start listening afresh
+    if (silent) this.silentFor += dt;
+    else {
+      if (this.silentFor > 0.7 && this.playedFor > 20) this.newSong();
+      if (this.silentFor > 0.7) this.playedFor = 0;
+      this.silentFor = 0;
+      this.playedFor += dt;
+    }
     this.energy = silent ? 0 : clamp01(0.75 * this.level + 0.25 * clamp01((rate - 1) / 5));
     if (f.centroid > 0) this.centroidS = ema(this.centroidS, f.centroid, dt, 1.5);
     this.brightness = clamp01((Math.log2(this.centroidS) - Math.log2(500)) / (Math.log2(5000) - Math.log2(500)));
@@ -307,7 +360,7 @@ export class MusicAnalyzer {
     if (this.musicStart >= 0 && t - this.musicStart > 6) {
       if (nov > novThr && this.noveltyPrev <= novThr && t - this.lastSection > 7) {
         this.lastSection = t;
-        this.events.push({ type: 'section', t, strength: nov / novThr });
+        this.events.push({ type: 'section', t, strength: nov / novThr, coarse: true });
       }
       // drop, fast path: the first kick that lands far above the recent bass peaks (bass returning after a
       // build-up/breakdown). Compared with the peak envelope from ~0.2 s ago, so it fires on that very kick.
@@ -332,6 +385,12 @@ export class MusicAnalyzer {
     this.noveltyPrev = nov;
     this.dbSlow = this.dbSlow < -80 ? this.dbShort : ema(this.dbSlow, this.dbShort, dt, 3);
 
+    // a tempo that keeps being re-decided is not a tempo (free time, strings, ambient): remember the changes
+    const bpmNow = this.tracker.bpm;
+    if (bpmNow > 0 && this.bpmSeen > 0 && Math.abs(bpmNow / this.bpmSeen - 1) > 0.04) this.bpmChanges.push(t);
+    if (bpmNow > 0) this.bpmSeen = bpmNow;
+    while (this.bpmChanges.length && this.bpmChanges[0] < t - 20) this.bpmChanges.shift();
+
     this.trackBars(f, odf, t, silent);
 
     this.onHop?.(f, this, odf, low, high);
@@ -343,7 +402,8 @@ export class MusicAnalyzer {
     const bs = this.beatSource;
     const ph = bs.phaseAt(t);
     const conf = bs.confidence;
-    const c = smoothstep(0.2, 0.55, conf);
+    // with the clock unsettled, pulse on what is heard instead of on what is predicted
+    const c = smoothstep(0.2, 0.55, conf) * (bs !== this.tracker ? 1 : this.bpmChanges.length >= 3 ? 0.25 : this.bpmChanges.length === 2 ? 0.6 : 1);
     const period = bs.bpm > 0 ? 60 / bs.bpm : 0.5;
     const tau = Math.min(0.13, 0.28 * period);
     const predicted = bs.bpm > 0 && ph.since >= 0 ? Math.exp(-ph.since / tau) : 0;
@@ -498,6 +558,10 @@ export class MusicAnalyzer {
     }
   }
 
+  private static letter(n: number) {
+    return n < 26 ? String.fromCharCode(65 + n) : String.fromCharCode(65 + (n % 26)) + Math.floor(n / 26);
+  }
+
   private closeSection(endBar: number) {
     if (endBar - this.boundaryBar < 2 || !this.sectionLabel) return;
     const mean = this.meanBars(Math.min(endBar - 1, this.boundaryBar + 1), endBar);
@@ -539,7 +603,7 @@ export class MusicAnalyzer {
         }
       }
       const known = bd < Math.max(0.62, 1.1 * this.barNovFloor);
-      const label = known ? best : String.fromCharCode(65 + Math.min(25, new Set(this.fingerprints.map((x) => x.label).concat(this.sectionLabel ? [this.sectionLabel] : [])).size));
+      const label = known ? best : MusicAnalyzer.letter(new Set(this.fingerprints.map((x) => x.label).concat(this.sectionLabel ? [this.sectionLabel] : [])).size);
       this.sectionLabel = label;
 this.events.push({ type: 'ident', t, strength: known ? 1 - bd : 0, label });
     } else if (!this.sectionLabel && b >= 2) {

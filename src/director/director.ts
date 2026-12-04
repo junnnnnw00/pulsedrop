@@ -38,7 +38,11 @@ export function scorePreset(inf: PresetInfo, t: MusicTarget) {
 export function pickPreset(
   lib: Library,
   target: MusicTarget,
-  opts: { exclude?: Set<number>; recent?: number[]; random?: () => number; temperature?: number; favoritesOnly?: boolean; shuffle?: boolean }
+  opts: {
+    exclude?: Set<number>; recent?: number[]; random?: () => number; temperature?: number; favoritesOnly?: boolean; shuffle?: boolean;
+    /** the scene on screen, and how much to stay close to its colours (> 0) or move away from them (< 0) */
+    near?: PresetInfo; nearWeight?: number;
+  }
 ) {
   const rnd = opts.random ?? Math.random;
   const recent = new Set(opts.recent ?? []);
@@ -47,6 +51,12 @@ export function pickPreset(
   for (let i = 0; i < lib.size; i++) {
     if (!lib.eligible(i, opts.favoritesOnly) || opts.exclude?.has(i)) continue;
     let s = opts.shuffle || !lib.profiled ? 0 : scorePreset(lib.info[i], target);
+    if (opts.near && opts.nearWeight && !opts.shuffle && lib.profiled) {
+      const inf = lib.info[i];
+      let dh = Math.abs(inf.hue - opts.near.hue);
+      if (dh > 0.5) dh = 1 - dh;
+      s -= (opts.nearWeight * ((2 * dh) ** 2 + (inf.lum - opts.near.lum) ** 2)) / 0.1;
+    }
     if (recent.has(i)) s -= 8;
     if (lib.isFav(i)) s += 1.2;
     // Gumbel noise → softmax sampling (variety without losing the match)
@@ -99,6 +109,10 @@ export class Director {
   /** the scene each section of the song was last shown with (section letter → preset) */
   private sectionScene = new Map<string, number>();
   private sectionNow = '';
+  private songAt = -1;
+  /** what the music was like when the scene on screen came up */
+  private sceneTarget: MusicTarget = { energy: 0.5, brightness: 0.5, percussive: 0.5 };
+  private lastTarget: MusicTarget = { energy: 0.5, brightness: 0.5, percussive: 0.5 };
   onChange?: (idx: number, info: PresetInfo, reason: string) => void;
 
   constructor(private lib: Library, private engine: Engine) {}
@@ -134,14 +148,17 @@ export class Director {
     return { energy: m.energy, brightness: m.brightness, percussive: m.percussive };
   }
 
-  private pick(target: MusicTarget) {
+  /** `relation`: a variation of the scene on screen (same part of the song), or a contrast to it (a new part) */
+  private pick(target: MusicTarget, relation: 'variation' | 'contrast' | 'any' = 'variation') {
     const exclude = new Set<number>([this.current, this.main?.idx ?? -1, this.drop?.idx ?? -1]);
     return pickPreset(this.lib, target, {
       exclude,
       recent: this.history.slice(-40),
       favoritesOnly: this.settings.favoritesOnly,
       shuffle: this.settings.mode === 'shuffle',
-      temperature: 1.1,
+      temperature: 0.8,
+      near: this.current >= 0 ? this.lib.info[this.current] : undefined,
+      nearWeight: relation === 'variation' ? 0.3 : relation === 'contrast' ? -0.12 : 0,
     });
   }
 
@@ -181,7 +198,7 @@ export class Director {
     }
     this.current = pr.idx;
     // a change of scene inside a section becomes that section's scene
-    if (this.sectionNow && ['phrase', 'time', 'manual', 'manual-cut', 'select', 'classic-cut'].includes(reason)) this.sectionScene.set(this.sectionNow, pr.idx);
+    if (this.sectionNow && !['return', 'back', 'forward', 'start'].includes(reason)) this.sectionScene.set(this.sectionNow, pr.idx);
     if (!fromHistory) {
       this.history = this.history.slice(0, this.histPos + 1);
       this.history.push(pr.idx);
@@ -189,6 +206,7 @@ export class Director {
       this.histPos = this.history.length - 1;
     }
     this.lastSwitch = this.now;
+    this.sceneTarget = { ...this.lastTarget };
     this.barsSinceSwitch = 0;
     this.onChange?.(pr.idx, this.lib.info[pr.idx], reason);
   }
@@ -260,7 +278,18 @@ export class Director {
     const S = this.settings;
     const auto = S.mode !== 'locked';
     const target = this.targetOf(m);
+    this.lastTarget = target;
     const hold = this.holdSeconds;
+    // a new song: nothing remembered about the last one applies, and the picture changes with it
+    const newSong = events.some((e) => e.type === 'song');
+    if (newSong) {
+      this.sectionScene.clear();
+      this.sectionNow = '';
+      this.songAt = m.t;
+    }
+    if (m.silence && this.songAt >= 0) this.songAt = m.t;
+    // …once it has played long enough to know what it is like
+    const songReady = this.songAt >= 0 && !m.silence && m.t - this.songAt > 2.5;
 
     // bar counting
     const newBeat = m.beatIndex !== this.lastBeatIndex;
@@ -274,10 +303,10 @@ export class Director {
       if (this.drop?.failed) this.drop = null;
       if (!this.main && hold > 1) this.main = this.prepare(this.pick(target), target);
       // refresh the candidate if the music drifted away from what it was chosen for
-      if (this.main?.prepared && !this.pending && m.t - this.lastRefresh > 4) {
+      if (this.main?.prepared && !this.pending && m.t - this.lastRefresh > 2) {
         this.lastRefresh = m.t;
         const drift = Math.abs(this.main.target.energy - target.energy) + 0.5 * Math.abs(this.main.target.brightness - target.brightness);
-        if (drift > 0.3 && S.mode === 'auto') {
+        if (drift > 0.2 && S.mode === 'auto') {
           this.release(this.main);
           this.main = this.prepare(this.pick(target), target);
         }
@@ -289,35 +318,64 @@ export class Director {
     }
 
     // sections that come back bring their scene back
+    // (a change confirmed against the bars around it, while the beat is known, outranks a mere jump in the sound)
+    // How long a scene must have been up before a new part of the song may replace it: riff-to-riff changes of the
+    // same weight wait; a real change of character (quiet ↔ loud, dark ↔ bright) goes through almost at once.
+    const change = Math.abs(target.energy - this.sceneTarget.energy) + 0.6 * Math.abs(target.brightness - this.sceneTarget.brightness);
+    const sectionHold = ((S.style === 'classic' ? 12 : 30 - 8 * m.energy) / S.pace) * (change > 0.25 ? 0.45 : 1);
+    const sectionEvent = events.find((e) => (e.type === 'section' && (!e.coarse || m.beatConf < 0.4 || e.strength > 1.5)) || e.type === 'break');
+    let returning = false;
     for (const e of events) {
       if (e.type !== 'ident' || !e.label) continue;
       this.sectionNow = e.label;
       const remembered = this.sectionScene.get(e.label);
-      if (auto && S.mode === 'auto' && remembered !== undefined && remembered !== this.current && !this.pending && e.strength > 0 && !this.lib.isBanned(remembered)) {
+      if (auto && S.mode === 'auto' && remembered !== undefined && remembered !== this.current && e.strength > 0 && hold > sectionHold * 0.7 && !this.lib.isBanned(remembered)) {
+        if (this.pending && this.pending.reason !== 'section' && this.pending.reason !== 'break') continue;
+        this.pending = null;
+        returning = true;
         this.select(remembered, this.blendFor(m, 'section'), 'return');
-      } else if (remembered === undefined) this.sectionScene.set(e.label, this.current);
+      } else if (remembered === undefined && !(sectionEvent && hold > sectionHold) && !this.pending) this.sectionScene.set(e.label, this.current);
     }
     if (this.sectionScene.size > 40) this.sectionScene.clear();
 
-    // decide when to switch
+    // decide when to switch: a new part of the song changes the scene; inside a part the scene stays for a long
+    // phrase, and what follows is a variation of it
     const minHold = (S.style === 'classic' ? 14 : 22 - 10 * m.energy) / S.pace;
-    const maxHold = minHold * 2.4;
-    if (auto && !this.pending) {
+    const longHold = (S.style === 'classic' ? 14 : 40 - 14 * m.energy) / S.pace;
+    const maxHold = longHold * 1.8;
+    if (auto && !this.pending && !returning && !this.manual) {
       for (const e of events) {
-        if (e.type === 'drop' && S.hardCuts && hold > 4) {
+        if (e.type === 'drop' && S.hardCuts && hold > Math.max(6, sectionHold * 0.5)) {
           // a ~0.2 s blend still reads as a cut, but carries the old image so a slow-building preset never flashes black
           this.pending = { blend: S.style === 'smooth' ? 0.25 : 0.15, hard: true, slot: this.drop?.prepared ? 'drop' : 'main', when: 'now', reason: 'drop' };
-        } else if ((e.type === 'section' || e.type === 'break') && hold > minHold * 0.45) {
+        } else if (e === sectionEvent && hold > sectionHold) {
+          // the waiting candidate was chosen for the part that just ended: choose again for what the music is now
+          if (S.mode === 'auto' && this.main) {
+            const drift = Math.abs(this.main.target.energy - target.energy) + 0.5 * Math.abs(this.main.target.brightness - target.brightness);
+            if (drift > 0.12) {
+              this.release(this.main);
+              this.main = null;
+            }
+          }
+          if (!this.main) this.main = this.prepare(this.pick(target, 'contrast'), target);
           this.pending = { blend: this.blendFor(m, 'section'), hard: false, slot: 'main', when: m.beatConf > 0.35 ? 'downbeat' : 'now', reason: e.type };
+        }
+      }
+      if (songReady) {
+        this.songAt = -1;
+        if (!this.pending && hold > 6) {
+          if (this.main) this.release(this.main);
+          this.main = this.prepare(this.pick(target, 'contrast'), target);
+          this.pending = { blend: this.blendFor(m, 'section'), hard: false, slot: 'main', when: m.beatConf > 0.35 ? 'downbeat' : 'now', reason: 'song' };
         }
       }
       if (!this.pending) {
         const phraseBars = m.energy > 0.55 ? 8 : 16;
-        if (m.beatConf > 0.4 && isDownbeat && hold > minHold && this.barsSinceSwitch % phraseBars === 0) {
+        if (m.beatConf > 0.4 && isDownbeat && hold > longHold && this.barsSinceSwitch % phraseBars === 0) {
           this.pending = { blend: this.blendFor(m, 'phrase'), hard: false, slot: 'main', when: 'now', reason: 'phrase' };
         } else if (S.style === 'classic' && hold > minHold && m.bass > 1.6 && m.beatPulse > 0.8 && Math.random() < 0.08) {
           this.pending = { blend: 0, hard: true, slot: 'main', when: 'now', reason: 'classic-cut' }; // Milkdrop-style hard cut on a loud beat
-        } else if (hold > maxHold || (m.beatConf < 0.25 && hold > minHold * 1.3)) {
+        } else if (hold > maxHold || (m.beatConf < 0.25 && hold > longHold * 1.2)) {
           this.pending = { blend: this.blendFor(m, 'timeout'), hard: false, slot: 'main', when: m.beatConf > 0.35 ? 'downbeat' : 'now', reason: 'time' };
         }
         if (m.silence && this.pending?.reason !== 'drop') this.pending = null; // hold still during silence

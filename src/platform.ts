@@ -41,6 +41,8 @@ export interface NativeBridge {
   /** OS file drags onto the window (the webview gets no HTML5 drop events for them) */
   onDragDrop(cb: (e: DragDrop) => void): void;
   toggleFullscreen(): Promise<void>;
+  /** start moving the window with the mouse button that is down */
+  startDrag(): void;
   /** always on top, on every Space */
   setPinned(on: boolean): Promise<void>;
   setWindowSize(width: number, height: number): Promise<void>;
@@ -93,6 +95,9 @@ function tauriBridge(): NativeBridge {
         else if (p.type === 'drop') cb({ type: 'drop', ...pos, paths: p.paths ?? [] });
         else cb({ type: p.type, ...pos });
       });
+    },
+    startDrag() {
+      win.startDragging().catch(() => {});
     },
     async toggleFullscreen() {
       await win.setFullscreen(!(await win.isFullscreen()));

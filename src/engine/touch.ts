@@ -26,6 +26,9 @@ export class TouchInput {
   private angleStart = 0;
   onDoubleTap?: (pointerType: string) => void;
   onTap?: () => void;
+  /** desktop app: a plain mouse drag moves the window (Shift-drag still steers the picture) */
+  onDragWindow?: () => void;
+  private dragFrom: { x: number; y: number } | null = null;
 
   constructor(private el: HTMLElement) {
     el.style.touchAction = 'none';
@@ -45,6 +48,7 @@ export class TouchInput {
     const p = this.norm(e);
     this.pts.set(e.pointerId, { ...p, t: performance.now() });
     this.down = true;
+    this.dragFrom = this.onDragWindow && e.pointerType === 'mouse' && !e.shiftKey ? { x: e.clientX, y: e.clientY } : null;
     if (this.pts.size === 1) {
       this.s.x = p.x;
       this.s.y = p.y;
@@ -64,6 +68,16 @@ export class TouchInput {
   private onMove(e: PointerEvent) {
     const prev = this.pts.get(e.pointerId);
     if (!prev) return;
+    if (this.dragFrom) {
+      if (Math.hypot(e.clientX - this.dragFrom.x, e.clientY - this.dragFrom.y) < 4) return;
+      // hand the gesture to the window manager; no pointerup will follow
+      this.dragFrom = null;
+      this.pts.clear();
+      this.down = false;
+      try { this.el.releasePointerCapture?.(e.pointerId); } catch {}
+      this.onDragWindow?.();
+      return;
+    }
     const p = this.norm(e);
     const now = performance.now();
     const dt = Math.max(1, now - prev.t) / 1000;

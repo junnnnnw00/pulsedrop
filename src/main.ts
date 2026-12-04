@@ -192,6 +192,7 @@ const mf = { ...idle } as MusicFrame;
 
 // ================================================================ touch / mouse play
 const touch = new TouchInput(canvas);
+if (native) touch.onDragWindow = () => native!.startDrag();
 touch.onDoubleTap = (type) => {
   if (type === 'mouse') toggleFull();
   else director.hardCut();
@@ -277,7 +278,7 @@ function loop(now: number) {
       const locked = frame.bpm > 0 && frame.beatConf > 0.25;
       $('bpm').innerHTML = locked ? `${Math.round(frame.bpm)}<small>BPM</small>` : '---';
       // source tag doubles as a readout of what the analyzer hears: meter and section letter
-      const tag = locked ? `${frame.meter}${frame.section ? ' ' + frame.section : ''}` : SRC_TAG[live.kind] ?? '';
+      const tag = locked ? frame.meter : SRC_TAG[live.kind] ?? '';
       if (tag !== tagShown) $('srcTag').textContent = tagShown = tag;
       updateSeek();
     }
@@ -380,6 +381,7 @@ async function playFile(file: File) {
   if (added.length) playIndex(pl.tracks.indexOf(added[0]));
 }
 live.onTrack = (title) => {
+  live.analyzer?.newSong();
   engine.songTitle(title);
   updateTicker();
 };
@@ -480,6 +482,7 @@ async function pollNowPlaying() {
     np = cur;
     npKey = k;
     if (changed) {
+      if (cur && key) live.analyzer?.newSong();
       if (cur && key) engine.songTitle(`${cur.artist ? cur.artist + ' - ' : ''}${cur.title}`);
       renderUpNext();
     }
