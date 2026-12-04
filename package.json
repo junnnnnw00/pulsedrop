@@ -1,28 +1,30 @@
 {
   "name": "pulsedrop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Milkdrop presets, beat-synced. A Winamp-style music visualizer for the web and macOS.",
+  "description": "Milkdrop presets, beat-synced. A Winamp-style music visualizer for the web, macOS and Windows.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc -p .",
     "test": "tsx test/beat.test.ts",
-    "app": "vite build && electron .",
-    "dist:mac": "vite build && electron-builder --mac --publish never",
+    "tauri": "tauri",
+    "app": "tauri dev",
+    "dist:mac": "tauri build --target universal-apple-darwin --bundles app,dmg",
+    "dist:win": "tauri build --bundles nsis",
     "patch-engine": "node scripts/patch-butterchurn.mjs",
     "build-presets": "node scripts/build-presets.mjs",
     "build-profiler": "vite build --mode profile",
     "subset-fonts": "python3 scripts/subset-fonts.py"
   },
   "devDependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^26.6.11",
     "butterchurn": "3.0.0-beta.5",
     "butterchurn-presets": "3.0.0-beta.4",
     "butterchurn-presets-v2": "npm:butterchurn-presets@2.4.7",
-    "electron": "^45.6.1",
-    "electron-builder": "^26.18.0",
     "galmuri": "^2.40.3",
     "mediabunny": "^1.66.5",
     "music-metadata": "^13.0.5",
@@ -37,55 +39,5 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/junnnnnw00/pulsedrop.git"
-  },
-  "main": "desktop/main.cjs",
-  "build": {
-    "appId": "io.github.junnnnnw00.pulsedrop",
-    "productName": "Pulsedrop",
-    "copyright": "Copyright © 2026 Junwoo Hong",
-    "files": [
-      "dist/index.html",
-      "desktop/**/*",
-      "package.json"
-    ],
-    "directories": {
-      "output": "release",
-      "buildResources": "build"
-    },
-    "afterPack": "desktop/adhoc-sign.cjs",
-    "mac": {
-      "category": "public.app-category.music",
-      "icon": "build/icon.png",
-      "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
-        }
-      ],
-      "identity": null,
-      "hardenedRuntime": false,
-      "gatekeeperAssess": false,
-      "minimumSystemVersion": "13.0",
-      "extendInfo": {
-        "NSAudioCaptureUsageDescription": "Pulsedrop listens to what your Mac is playing so the visuals can follow the beat. The audio never leaves your Mac.",
-        "NSMicrophoneUsageDescription": "Use a microphone, audio interface or loopback device as the visualizer input.",
-        "NSAppleEventsUsageDescription": "Show the song playing in Apple Music or Spotify and control playback from Pulsedrop."
-      },
-      "artifactName": "Pulsedrop-${version}-${arch}-mac.${ext}"
-    },
-    "dmg": {
-      "title": "Pulsedrop ${version}",
-      "artifactName": "Pulsedrop-${version}-${arch}.dmg"
-    }
   }
 }

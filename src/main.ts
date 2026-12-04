@@ -6,9 +6,10 @@ import { LiveAudio } from './audio/live';
 import { NUM_LOG_BANDS } from './audio/features';
 import type { LevelsMode, MusicFrame } from './audio/music';
 import { exportVideo, type ExportOptions } from './export/exporter';
-import { Playlist, displayName, fmtTime, AUDIO_EXT, type Track } from './player/playlist';
+import { Playlist, displayName, fmtTime, mimeFor, AUDIO_EXT, type Track } from './player/playlist';
 import { TouchInput } from './engine/touch';
-import { native, isMacApp, type NowPlaying } from './platform';
+import { native, isApp, isMacApp, isWinApp, type NowPlaying } from './platform';
+import { t, count, setText, setAttrT, localizeDom, resolveLang, setLang, type LangSetting } from './i18n';
 
 // ================================================================ settings
 type Quality = 'auto' | 'high' | 'medium' | 'low';
@@ -25,12 +26,17 @@ interface Settings {
   showName: boolean;
   showFps: boolean;
   volume: number;
+  lang: LangSetting;
+  /** app: always on top */
+  pinned: boolean;
+  /** app: window size to return to from mini (M) */
+  prevSize?: { width: number; height: number };
   bar?: { x: number; y: number };
   ex: { aspect: string; res: string; fps: string; quality: string; title: boolean; disk: boolean };
 }
 const DEFAULTS: Settings = {
   mode: 'auto', style: 'smooth', pace: 1, favoritesOnly: false, hardCuts: true, boost: 0.5, levels: 'enhanced',
-  syncMs: 0, quality: 'auto', showName: true, showFps: false, volume: 1,
+  syncMs: 0, quality: 'auto', showName: true, showFps: false, volume: 1, pinned: false, lang: 'auto',
   ex: { aspect: '16:9', res: '1080', fps: '60', quality: 'high', title: true, disk: false },
 };
 const KEY = 'pulsedrop.settings.v1';
@@ -75,9 +81,12 @@ function qualityScale() {
   if (S.quality === 'low') return 0.5;
   return scale;
 }
+/** the window the canvas lives in: the page, or a Document Picture-in-Picture window */
+let host: Window = window;
+let rafId = 0;
 function applySize() {
-  let w = window.innerWidth * dpr * qualityScale();
-  let h = window.innerHeight * dpr * qualityScale();
+  let w = host.innerWidth * dpr * qualityScale();
+  let h = host.innerHeight * dpr * qualityScale();
   const px = w * h;
   if (px > MAX_PIXELS) {
     const k = Math.sqrt(MAX_PIXELS / px);
@@ -192,7 +201,7 @@ let fpsShown = 0, fpsAcc = 0, fpsN = 0, hudT = 0;
 const eventLog: string[] = [];
 
 function loop(now: number) {
-  requestAnimationFrame(loop);
+  rafId = host.requestAnimationFrame(loop);
   const dt = Math.min(250, now - last);
   last = now;
   if (exporting) return; // give the GPU to the exporter
@@ -267,7 +276,10 @@ async function startSource(kind: string) {
       await live.startDevice();
       await fillDevices();
     } else if (kind === 'file') {
-      $<HTMLInputElement>('filePick').click();
+      if (native) {
+        const added = afterAdd(pl.addPaths(await native.pickAudio('files')));
+        if (added.length) playIndex(pl.tracks.indexOf(added[0]));
+      } else $<HTMLInputElement>('filePick').click();
       return;
     } else if (kind === 'export') {
       openWin('exportDlg');
@@ -283,16 +295,20 @@ function sourceError(e: any) {
   console.warn(e);
   const name = e?.name || '';
   if (name === 'NoSystemAudioPermission') {
-    toast('시스템 오디오 권한이 꺼져 있어요. 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음에서 Pulsedrop을 켠 뒤 앱을 다시 열어 주세요.', 12000);
-    native?.openPrivacySettings('screen');
+    toast(t('시스템 오디오 녹음 권한이 꺼져 있어요. 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음 › 시스템 오디오 녹음 전용에서 Pulsedrop을 켠 뒤 다시 시도하세요.'), 12000);
+    native?.openPrivacySettings('audio');
+    return;
+  }
+  if (name === 'SystemAudioUnsupported') {
+    toast(t('시스템 오디오를 바로 받으려면 macOS 14.2 이상이 필요해요. BlackHole 같은 루프백 장치를 ‘입력 장치’로 연결하면 이전 버전에서도 됩니다.'), 12000);
     return;
   }
   if (name === 'NotAllowedError' || name === 'SecurityError') {
     const mac = /Mac/.test(navigator.platform);
     toast(
       mac
-        ? '권한이 막혀 있어요. 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음(마이크는 ‘마이크’)에서 브라우저를 켜고 다시 시도하세요.'
-        : '권한이 거부됐어요. 주소창의 사이트 권한에서 허용한 뒤 다시 시도하세요.',
+        ? t('권한이 막혀 있어요. 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음(마이크는 ‘마이크’)에서 브라우저를 켜고 다시 시도하세요.')
+        : t('권한이 거부됐어요. 주소창의 사이트 권한에서 허용한 뒤 다시 시도하세요.'),
       9000
     );
   } else if (name !== 'AbortError') {
@@ -300,12 +316,12 @@ function sourceError(e: any) {
   }
 }
 
-const SRC_TAG: Record<string, string> = { display: isMacApp ? 'MAC' : 'SYS', device: 'IN', file: 'FILE', none: '' };
+const SRC_TAG: Record<string, string> = { display: isMacApp ? 'MAC' : isWinApp ? 'PC' : 'SYS', device: 'IN', file: 'FILE', none: '' };
 function sourceStarted() {
   closeWin('start');
   document.body.classList.remove('starting');
   $('srcTag').textContent = SRC_TAG[live.kind] ?? '';
-  $('srcLabel').textContent = live.label ? `지금: ${live.label}` : '';
+  $('srcLabel').textContent = live.label ? t('지금: {label}', { label: live.label }) : '';
   document.querySelectorAll<HTMLButtonElement>('#srcSeg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.src === live.kind)));
   $('deviceSel').hidden = live.kind !== 'device';
   if (live.kind !== 'display') np = null;
@@ -351,7 +367,7 @@ live.onEnded = () => {
     const n = pl.nextIndex(true);
     if (n >= 0) playIndex(n);
     else updateTicker();
-  } else toast('소리 공유가 끝났어요. OPT › 소리에서 다시 연결하세요.');
+  } else toast(t('소리 공유가 끝났어요. OPT › 소리에서 다시 연결하세요.'));
 };
 function hasLocal() {
   return live.kind === 'file' && !!live.media;
@@ -428,7 +444,7 @@ let np: NowPlaying | null = null;
 let npKey = '';
 let npTimer = 0;
 async function pollNowPlaying() {
-  if (!native || live.kind !== 'display') return;
+  if (!native || !isMacApp || live.kind !== 'display') return;
   try {
     const key = npKey;
     const list = await native.nowPlaying(false);
@@ -452,7 +468,7 @@ async function pollNowPlaying() {
     /* app not scriptable / permission denied: keep the preset ticker */
   }
 }
-if (native) npTimer = window.setInterval(pollNowPlaying, 1500);
+if (isMacApp) npTimer = window.setInterval(pollNowPlaying, 1500);
 void npTimer;
 
 function renderUpNext() {
@@ -463,7 +479,7 @@ function renderUpNext() {
     return;
   }
   box.hidden = false;
-  $('upNextLabel').textContent = 'UP NEXT — Apple Music 재생 목록 순서 (더블클릭하면 그 곡으로)';
+  setText($('upNextLabel'), 'UP NEXT — Apple Music 재생 목록 순서 (더블클릭하면 그 곡으로)');
   const ol = $('upNext');
   ol.innerHTML = '';
   for (const it of q.slice(1, 40)) {
@@ -491,7 +507,7 @@ async function fillDevices() {
   for (const d of devs) {
     const o = document.createElement('option');
     o.value = d.deviceId;
-    o.textContent = d.label || '이름 없는 장치';
+    o.textContent = d.label || t('이름 없는 장치');
     if (d.label && d.label === live.label) o.selected = true;
     sel.appendChild(o);
   }
@@ -571,13 +587,30 @@ window.addEventListener('drop', async (e) => {
   if (added.length && (!hasLocal() || live.media?.paused)) playIndex(pl.tracks.indexOf(added[0]));
 });
 
+// macOS app: Finder drags arrive as paths, not as HTML5 drop events
+native?.onDragDrop(async (d) => {
+  if (d.type === 'over') return;
+  if (d.type === 'enter') {
+    if ($('exportDlg').hidden) $('dropHint').hidden = false;
+    return;
+  }
+  $('dropHint').hidden = true;
+  if (d.type !== 'drop') return;
+  try {
+    if (!$('exportDlg').hidden) {
+      const p = (await native!.expandPaths(d.paths))[0];
+      if (p) setExportFile(new File([(await native!.readFile(p)) as BlobPart], p.replace(/^.*\//, ''), { type: mimeFor(p) }));
+      return;
+    }
+    const added = afterAdd(pl.addPaths(await native!.expandPaths(d.paths)));
+    if (added.length && (!hasLocal() || live.media?.paused)) playIndex(pl.tracks.indexOf(added[0]));
+  } catch (e: any) {
+    toast(e?.message || String(e), 6000);
+  }
+});
+
 /** files or folders dropped from Finder / the desktop → playlist */
 async function addDropped(dt: DataTransfer): Promise<Track[]> {
-  if (native) {
-    const paths = Array.from(dt.files).map((f) => native!.pathForFile(f)).filter(Boolean);
-    const expanded = await native.expandPaths(paths);
-    return afterAdd(pl.addPaths(expanded));
-  }
   const files: File[] = [];
   const entries = Array.from(dt.items || []).map((it) => (it as any).webkitGetAsEntry?.()).filter(Boolean);
   if (entries.length) {
@@ -720,12 +753,13 @@ $('bList').addEventListener('click', () => toggleWin('browser'));
 $('bPl').addEventListener('click', () => toggleWin('playlist'));
 $('bSettings').addEventListener('click', () => toggleWin('settings'));
 $('bExport').addEventListener('click', () => toggleWin('exportDlg'));
+$('bPin').addEventListener('click', () => togglePin());
 $('bFull').addEventListener('click', () => toggleFull());
 
 function toggleLock() {
   S.mode = S.mode === 'locked' ? 'auto' : 'locked';
   applySettings();
-  toast(S.mode === 'locked' ? 'LOCK: 지금 프리셋에 고정. 수동으로만 바뀝니다.' : 'AUTO: 음악에 맞춰 자동 전환합니다.', 2500);
+  toast(S.mode === 'locked' ? t('LOCK: 지금 프리셋에 고정. 수동으로만 바뀝니다.') : t('AUTO: 음악에 맞춰 자동 전환합니다.'), 2500);
 }
 function toggleFav() {
   if (director.current < 0) return;
@@ -737,14 +771,124 @@ function banCurrent() {
   if (director.current < 0) return;
   const on = lib.toggleBan(director.current);
   if (on) {
-    toast('이 프리셋은 자동 선택에서 빠집니다. PL 창의 HID에서 되돌릴 수 있어요.', 3500);
+    toast(t('이 프리셋은 자동 선택에서 빠집니다. MD 창의 HID에서 되돌릴 수 있어요.'), 3500);
     director.next();
   }
   renderList();
 }
 function toggleFull() {
-  if (document.fullscreenElement) document.exitFullscreen();
+  if (native) native.toggleFullscreen().catch(() => {});
+  else if (document.fullscreenElement) document.exitFullscreen();
   else document.documentElement.requestFullscreen().catch(() => {});
+}
+
+// ================================================================ always on top (app) / picture-in-picture (web)
+const docPip = (window as any).documentPictureInPicture;
+const videoPip = !!(document as any).pictureInPictureEnabled && 'captureStream' in HTMLCanvasElement.prototype;
+let pipVideo: HTMLVideoElement | null = null;
+
+function setPinUi(on: boolean) {
+  $('bPin').setAttribute('aria-pressed', String(on));
+  $<HTMLInputElement>('pinned').checked = on;
+}
+async function setPinned(on: boolean, quiet = false) {
+  if (!native) return;
+  S.pinned = on;
+  save();
+  setPinUi(on);
+  try {
+    await native.setPinned(on);
+    if (!quiet) toast(on ? t('항상 위에: 다른 앱을 쓰는 동안에도 이 창이 위에 떠 있어요. (A로 끄기)') : t('항상 위에 꺼짐'), 2600);
+  } catch (e: any) {
+    toast(t('항상 위에를 켜지 못했어요: {e}', { e: e?.message || e }), 5000);
+  }
+}
+function togglePin() {
+  if (native) setPinned(!S.pinned);
+  else togglePip();
+}
+
+/** move the rendering loop to another window (PiP opens/closes) */
+function moveHost(w: Window) {
+  host.cancelAnimationFrame(rafId);
+  host = w;
+  rafId = host.requestAnimationFrame(loop);
+  if (engine) applySize();
+}
+async function togglePip() {
+  if (host !== window) {
+    host.close();
+    return;
+  }
+  if (pipVideo && (document as any).pictureInPictureElement) {
+    await (document as any).exitPictureInPicture();
+    return;
+  }
+  try {
+    if (docPip) {
+      // Chrome/Edge: the canvas itself moves into a small always-on-top window and keeps its WebGL context
+      const pw: Window = await docPip.requestWindow({ width: 480, height: 270 });
+      pw.document.title = 'Pulsedrop';
+      pw.document.body.style.cssText = 'margin:0;background:#000;overflow:hidden';
+      canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;display:block';
+      pw.document.body.append(canvas);
+      pw.addEventListener('resize', () => applySize());
+      pw.addEventListener('pagehide', () => {
+        canvas.style.cssText = '';
+        document.body.prepend(canvas);
+        $('bPin').setAttribute('aria-pressed', 'false');
+        moveHost(window);
+      });
+      $('bPin').setAttribute('aria-pressed', 'true');
+      moveHost(pw);
+      toast(t('화면 속 화면으로 띄웠어요. 작은 창을 닫거나 A를 누르면 돌아옵니다.'), 3500);
+    } else if (videoPip) {
+      // Safari: a video of the canvas
+      if (!pipVideo) {
+        pipVideo = document.createElement('video');
+        pipVideo.muted = true;
+        pipVideo.playsInline = true;
+        pipVideo.addEventListener('leavepictureinpicture', () => {
+          (pipVideo!.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop());
+          pipVideo!.srcObject = null;
+          $('bPin').setAttribute('aria-pressed', 'false');
+        });
+      }
+      pipVideo.srcObject = canvas.captureStream(60);
+      await pipVideo.play();
+      await (pipVideo as any).requestPictureInPicture();
+      $('bPin').setAttribute('aria-pressed', 'true');
+    } else toast(t('이 브라우저는 화면 속 화면을 지원하지 않아요. Chrome, Edge, Safari에서 쓸 수 있어요.'), 5000);
+  } catch (e: any) {
+    if (e?.name !== 'AbortError') toast(t('화면 속 화면을 열지 못했어요: {e}', { e: e?.message || e }), 5000);
+  }
+}
+
+// window size presets (app)
+const SIZES: Record<string, [number, number]> = { mini: [400, 225], small: [640, 360], medium: [960, 540], large: [1280, 720] };
+async function setWindowSize(k: string) {
+  if (!native || !SIZES[k]) return;
+  if (k === 'mini') {
+    const cur = await native.windowSize();
+    if (cur.width > 480) S.prevSize = cur;
+    save();
+  }
+  await native.setWindowSize(...SIZES[k]);
+}
+async function toggleMini() {
+  if (!native) return;
+  const cur = await native.windowSize();
+  if (cur.width <= 480) {
+    const p = S.prevSize ?? { width: 960, height: 540 };
+    await native.setWindowSize(p.width, p.height);
+  } else setWindowSize('mini');
+}
+document.querySelectorAll<HTMLButtonElement>('#sizeSeg button').forEach((b) => b.addEventListener('click', () => setWindowSize(b.dataset.size!)));
+$<HTMLInputElement>('pinned').addEventListener('change', (e) => setPinned((e.target as HTMLInputElement).checked));
+
+/** small windows: one-row bar, preset and window buttons tucked away (keys still work) */
+function applyCompact() {
+  document.body.classList.toggle('compact', innerWidth < 600 || innerHeight < 340);
 }
 
 // ================================================================ preset list
@@ -777,7 +921,7 @@ function renderList() {
   }
   ol.innerHTML = '';
   ol.appendChild(frag);
-  $('plCount').textContent = items.length > shown.length ? `${shown.length} / ${items.length} — 검색으로 좁혀 보세요` : `${items.length} presets`;
+  $('plCount').textContent = items.length > shown.length ? t('{shown} / {total} — 검색으로 좁혀 보세요', { shown: shown.length, total: items.length }) : `${items.length} presets`;
 }
 function markCurrentInList() {
   document.querySelectorAll('#plist li.cur').forEach((x) => x.classList.remove('cur'));
@@ -942,11 +1086,11 @@ plyBody.addEventListener('drop', async (e) => {
 tracksEl.addEventListener('dragend', () => (dragIds = []));
 
 $('pAdd').addEventListener('click', async () => {
-  if (native) afterAdd(pl.addPaths(await native.pickAudio()));
+  if (native) afterAdd(pl.addPaths(await native.pickAudio('files')));
   else $<HTMLInputElement>('addPick').click();
 });
 $('pAddDir').addEventListener('click', async () => {
-  if (native) afterAdd(pl.addPaths(await native.pickAudio()));
+  if (native) afterAdd(pl.addPaths(await native.pickAudio('folder')));
   else $<HTMLInputElement>('addDirPick').click();
 });
 for (const id of ['addPick', 'addDirPick']) {
@@ -967,13 +1111,13 @@ let sortI = 0;
 $('pSort').addEventListener('click', () => {
   const k = SORTS[sortI++ % SORTS.length];
   pl.sortBy(k);
-  toast(`정렬: ${k === 'title' ? '제목' : k === 'artist' ? '아티스트' : '파일 경로'}`, 1500);
+  toast(t('정렬: {k}', { k: t(k === 'title' ? '제목' : k === 'artist' ? '아티스트' : '파일 경로') }), 1500);
 });
 $('pSave').addEventListener('click', async () => {
   const text = pl.toM3U();
   if (native) {
     const p = await native.saveText('Pulsedrop.m3u', text);
-    if (p) toast(`저장했어요: ${p}`, 3000);
+    if (p) toast(t('저장했어요: {p}', { p }), 3000);
   } else {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'audio/x-mpegurl' }));
@@ -1061,6 +1205,18 @@ function applySettings() {
 let exFile: File | null = null;
 let exAbort: AbortController | null = null;
 let exUrl = '';
+let exBlob: Blob | null = null;
+// the app's webview can't download blob: links → native save dialog
+$('exDownload').addEventListener('click', async (e) => {
+  if (!native || !exBlob) return;
+  e.preventDefault();
+  try {
+    const p = await native.saveBytes($<HTMLAnchorElement>('exDownload').download, new Uint8Array(await exBlob.arrayBuffer()));
+    if (p) toast(t('저장했어요: {p}', { p }), 4000);
+  } catch (err: any) {
+    toast(t('저장하지 못했어요: {e}', { e: err?.message || err }), 6000);
+  }
+});
 function prepExport() {
   if (exporting) return;
   $('exForm').hidden = false;
@@ -1118,11 +1274,11 @@ $('exGo').addEventListener('click', async () => {
   exporting = true;
   try {
     const res = await exportVideo(exFile, lib, o, (p) => {
-      $('exPhase').textContent = PHASES[p.phase] ?? p.phase;
+      $('exPhase').textContent = PHASES[p.phase] ? t(PHASES[p.phase]) : p.phase;
       const overall = p.phase === 'decode' ? 0.01 : p.phase === 'analyze' ? 0.01 + 0.04 * p.p : p.phase === 'render' ? 0.05 + 0.93 * p.p : 0.99;
       $('exBar').style.width = `${(overall * 100).toFixed(1)}%`;
       if (p.phase === 'render' && p.frames) {
-        const eta = p.eta !== undefined ? `  남은 시간 ${fmt(p.eta)}` : '';
+        const eta = p.eta !== undefined ? t('  남은 시간 {t}', { t: fmt(p.eta) }) : '';
         $('exDetail').textContent = `${p.frame} / ${p.frames} frames${eta}\n${p.preset ?? ''}`;
       } else $('exDetail').textContent = '';
     }, exAbort.signal);
@@ -1130,8 +1286,10 @@ $('exGo').addEventListener('click', async () => {
     $('exDone').hidden = false;
     const cuts = res.plan.filter((e) => e.reason === 'drop').length;
     $('exSummary').textContent =
-      `${Math.round(res.analysis.bpm)} BPM, 섹션 ${res.analysis.sections.length}개, 장면 ${res.plan.length}개 (하드컷 ${cuts}번). ${width}×${height} ${o.fps}fps, ${res.codec} + ${res.audioCodec}.` +
-      (res.savedTo ? ` ${res.savedTo}에 저장했어요.` : '');
+      t('{bpm} BPM, 섹션 {s}개, 장면 {p}개 (하드컷 {c}번). {w}×{h} {fps}fps, {codec} + {acodec}.', {
+        bpm: Math.round(res.analysis.bpm), s: count(res.analysis.sections.length, 'section'), p: count(res.plan.length, 'scene'), c: count(cuts, 'hard cut'),
+        w: width, h: height, fps: o.fps, codec: res.codec, acodec: res.audioCodec,
+      }) + (res.savedTo ? t(' {p}에 저장했어요.', { p: res.savedTo }) : '');
     const vid = $<HTMLVideoElement>('exVideo');
     const a = $<HTMLAnchorElement>('exDownload');
     if (res.blob) {
@@ -1141,7 +1299,8 @@ $('exGo').addEventListener('click', async () => {
       vid.src = exUrl;
       vid.hidden = false;
       a.href = exUrl;
-      a.download = `${exFile.name.replace(/\.[^.]+$/, '')} (Pulsedrop).${res.blob.type.includes('mp4') ? 'mp4' : 'webm'}`;
+      a.download = `${exFile.name.replace(/\.[^.]+$/, '')} (Pulsedrop).${res.ext}`;
+      exBlob = res.blob;
       a.hidden = false;
     } else {
       vid.hidden = true;
@@ -1153,7 +1312,7 @@ $('exGo').addEventListener('click', async () => {
     $('exRun').hidden = true;
     $('exForm').hidden = false;
     keepOnScreen($('exportDlg'));
-    if (e?.name !== 'AbortError') toast(`영상 만들기에 실패했어요: ${e?.message || e}`, 9000);
+    if (e?.name !== 'AbortError') toast(t('영상 만들기에 실패했어요: {e}', { e: e?.message || e }), 9000);
   } finally {
     exporting = false;
     last = performance.now();
@@ -1163,7 +1322,7 @@ $('exGo').addEventListener('click', async () => {
 $('exCancel').addEventListener('click', () => exAbort?.abort());
 $('exAgain').addEventListener('click', () => {
   exFile = null;
-  $('exFileName').textContent = '음악 파일을 고르거나 여기에 끌어다 놓으세요';
+  setText($('exFileName'), '음악 파일을 고르거나 여기에 끌어다 놓으세요');
   $<HTMLButtonElement>('exGo').disabled = true;
   prepExport();
   keepOnScreen($('exportDlg'));
@@ -1185,12 +1344,12 @@ window.addEventListener('mousemove', wake);
 window.addEventListener('pointerdown', wake);
 
 window.addEventListener('keydown', (e) => {
-  const t = e.target as HTMLInputElement;
-  if (t.tagName === 'INPUT' && t.type !== 'range' && t.type !== 'checkbox') {
-    if (e.key === 'Escape') t.blur();
+  const tgt = e.target as HTMLInputElement;
+  if (tgt.tagName === 'INPUT' && tgt.type !== 'range' && tgt.type !== 'checkbox') {
+    if (e.key === 'Escape') tgt.blur();
     return;
   }
-  if (t.tagName === 'SELECT') return;
+  if (tgt.tagName === 'SELECT') return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
   let handled = true;
@@ -1201,7 +1360,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'r' || k === 'R') {
     S.mode = S.mode === 'shuffle' ? 'auto' : 'shuffle';
     applySettings();
-    toast(S.mode === 'shuffle' ? 'SHUFFLE: 무작위로 고릅니다.' : 'AUTO: 음악에 맞춰 고릅니다.', 2000);
+    toast(S.mode === 'shuffle' ? t('SHUFFLE: 무작위로 고릅니다.') : t('AUTO: 음악에 맞춰 고릅니다.'), 2000);
   } else if (k === 'l' || k === 'L') toggleWin('browser');
   else if (k === 's' || k === 'S') toggleWin('settings');
   else if (k === 'e' || k === 'E') toggleWin('exportDlg');
@@ -1216,7 +1375,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === '[' || k === ']') {
     S.boost = Math.max(0, Math.min(1, Math.round((S.boost + (k === ']' ? 0.1 : -0.1)) * 10) / 10));
     applySettings();
-    toast(`BEAT BOOST ${Math.round(S.boost * 100)}%${S.boost === 0 ? ' (원본 Milkdrop)' : ''}`, 1600);
+    toast(`BEAT BOOST ${Math.round(S.boost * 100)}%${S.boost === 0 ? t(' (원본 Milkdrop)') : ''}`, 1600);
   } else if (k === 't' || k === 'T') engine.songTitle(live.label || 'Pulsedrop');
   else if (k === 'F4') {
     S.showName = !S.showName;
@@ -1226,6 +1385,8 @@ window.addEventListener('keydown', (e) => {
     applySettings();
   } else if (k === 'f' || k === 'F') toggleFull();
   else if (k === 'u' || k === 'U') document.body.classList.toggle('bare');
+  else if (k === 'a' || k === 'A') togglePin();
+  else if ((k === 'm' || k === 'M') && native) toggleMini();
   else if (k === 'F1' || k === '?') toggleWin('help');
   else if (k === 'Escape') {
     for (const id of ['help', 'exportDlg', 'browser', 'playlist', 'settings', 'start']) {
@@ -1243,34 +1404,85 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('resize', () => {
-  if (engine) applySize();
+  applyCompact();
+  if (engine && host === window) applySize();
   placeBar();
   document.querySelectorAll<HTMLElement>('.floating').forEach((w) => !w.hidden && placeWin(w));
 });
 
+// ================================================================ language
+const getLangTag = () => (resolveLang(S.lang) === 'en' ? 'en-US' : 'ko-KR');
+/** text that depends on the platform or is built from parts */
+function localizeDynamic() {
+  const intro = $('intro');
+  const [a, b] = t('Milkdrop 프리셋 {n}개를 박자에 맞춰 돌립니다. 소리를 어디서 가져올까요?').split('{n}');
+  intro.replaceChildren(a, $('presetCount'), b ?? '');
+  const first = document.querySelector('.sources [data-src="display"]')!;
+  const seg = document.querySelector('#srcSeg [data-src="display"]')!;
+  if (isMacApp) {
+    setText(first.querySelector('.pl-t')!, '이 Mac에서 나오는 소리');
+    setText(first.querySelector('.pl-n')!, '공유 창 없이 바로 연결 (macOS 14.2 이상). 처음 한 번 ‘시스템 오디오 녹음’ 권한을 허용하세요. Apple Music, Spotify 곡 제목도 표시합니다.');
+    setText(seg, '이 Mac');
+  } else if (isWinApp) {
+    setText(first.querySelector('.pl-t')!, '이 PC에서 나오는 소리');
+    setText(first.querySelector('.pl-n')!, '공유 창 없이 바로 연결 (WASAPI 루프백). 스피커나 헤드폰으로 나가는 소리를 그대로 받습니다.');
+    setText(seg, '이 PC');
+  }
+  if (isApp) setText($('keyADesc'), '항상 위에 (다른 앱 위에 계속 띄우기)');
+  else {
+    setAttrT($('bPin'), 'title', '화면 속 화면 (A)');
+    setAttrT($('bPin'), 'aria-label', '화면 속 화면');
+    setText($('keyADesc'), '화면 속 화면 (작은 창으로 띄워 다른 창 위에 두기)');
+  }
+}
+function applyLanguage() {
+  setLang(resolveLang(S.lang));
+  localizeDom();
+  localizeDynamic();
+  if (lib.info.length) $('presetCount').textContent = lib.info.filter((x) => !x.broken).length.toLocaleString(getLangTag());
+  renderTracks();
+  renderList();
+  updateTicker();
+}
+segSyncs.push(
+  bindSeg('[data-setting="lang"]', () => S.lang, (v) => {
+    S.lang = v as LangSetting;
+    applyLanguage();
+  })
+);
+applyLanguage();
+
 // ================================================================ boot
+// anything that slips through ends up on screen instead of a silent black window
+window.addEventListener('unhandledrejection', (e) => toast(`Error: ${e.reason?.message || e.reason}`, 15000));
+window.addEventListener('error', (e) => e.message && toast(`Error: ${e.message}`, 15000));
 (async function boot() {
   const gl2 = document.createElement('canvas').getContext('webgl2');
   if (!gl2) {
-    toast('WebGL2를 쓸 수 없는 브라우저예요. 최신 Chrome, Edge, Safari에서 열어 주세요.', 60000);
+    toast(t('WebGL2를 쓸 수 없는 브라우저예요. 최신 Chrome, Edge, Safari에서 열어 주세요.'), 60000);
     return;
   }
   document.body.classList.add('starting');
   if (isMacApp) {
     document.body.classList.add('mac-app');
     $('dragStrip').hidden = false;
-    const first = document.querySelector('.sources [data-src="display"]')!;
-    first.querySelector('.pl-t')!.textContent = '이 Mac에서 나오는 소리';
-    first.querySelector('.pl-n')!.textContent = '공유 창 없이 바로 연결 (macOS 14.2 이상). 처음 한 번 ‘시스템 오디오 녹음’ 권한을 허용하세요. Apple Music, Spotify 곡 제목도 표시합니다.';
-    document.querySelector('#srcSeg [data-src="display"]')!.textContent = '이 Mac';
   }
+  if (isApp) {
+    $('winSet').hidden = false;
+    setPinUi(S.pinned);
+    if (S.pinned) setPinned(true, true);
+  } else {
+    document.querySelectorAll<HTMLElement>('.app-only').forEach((el) => (el.hidden = true));
+    if (!docPip && !videoPip) $('bPin').hidden = true;
+  }
+  applyCompact();
   placeBar();
   renderTracks();
   syncTransport();
   live.volume = S.volume;
   await document.fonts.ready;
   await lib.load();
-  $('presetCount').textContent = lib.info.filter((x) => !x.broken).length.toLocaleString();
+  $('presetCount').textContent = lib.info.filter((x) => !x.broken).length.toLocaleString(getLangTag());
   engine = new Engine(canvas, { width: 640, height: 360 });
   engine.loadImages(lib.images);
   engine.touch = touch.s;
@@ -1293,6 +1505,6 @@ window.addEventListener('resize', () => {
   applySize();
   placeWin($('start'));
   await director.start(idle);
-  requestAnimationFrame(loop);
+  rafId = requestAnimationFrame(loop);
   (window as any).__pulsedrop = { lib, engine, director, live, S, switchLog, eventLog }; // handy in devtools
 })();

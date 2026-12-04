@@ -36,9 +36,13 @@ export class Library {
   profiled = false;
 
   async load() {
-    const res = await fetch(libraryUrl);
-    const stream = res.body!.pipeThrough(new DecompressionStream('gzip'));
-    const text = await new Response(stream).text();
+    // the dev server sends the .gz with Content-Encoding: gzip, so it may arrive already inflated
+    // (WebKit hangs instead of throwing when DecompressionStream gets plain data)
+    const buf = new Uint8Array(await (await fetch(libraryUrl)).arrayBuffer());
+    let text: string;
+    if (buf[0] === 0x1f && buf[1] === 0x8b) {
+      text = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    } else text = new TextDecoder().decode(buf);
     this.presets = JSON.parse(text);
     const prof = profileData as Record<string, number[]>;
     this.profiled = Object.keys(prof).length > 0;

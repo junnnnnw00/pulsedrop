@@ -1,7 +1,8 @@
 import {
-  Output, Mp4OutputFormat, WebMOutputFormat, BufferTarget, StreamTarget, CanvasSource, AudioBufferSource,
+  Output, Mp4OutputFormat, MovOutputFormat, WebMOutputFormat, BufferTarget, StreamTarget, CanvasSource, AudioBufferSource,
   canEncodeAudio, canEncodeVideo, QUALITY_HIGH, QUALITY_VERY_HIGH,
 } from 'mediabunny';
+import { t } from '../i18n';
 import { analyzeTrack, type TrackAnalysis } from '../audio/offline';
 import { MusicAnalyzer, type LevelsMode } from '../audio/music';
 import { Engine, type Prepared } from '../engine/engine';
@@ -129,13 +130,16 @@ export async function exportVideo(
   o: ExportOptions,
   onProgress: (p: ExportProgress) => void,
   signal: AbortSignal
-): Promise<{ blob?: Blob; savedTo?: string; plan: PlanEntry[]; analysis: TrackAnalysis; codec: string; audioCodec: string }> {
+): Promise<{ blob?: Blob; ext: string; savedTo?: string; plan: PlanEntry[]; analysis: TrackAnalysis; codec: string; audioCodec: string }> {
   // ---------- output target first (file picker needs the user gesture) ----------
   const vcodec = await pickVideoCodec(o.width, o.height);
-  if (!vcodec) throw new Error('이 브라우저에서 사용할 수 있는 비디오 인코더가 없어요.');
-  const acodec = (await canEncodeAudio('aac')) ? 'aac' : 'opus';
-  const useMp4 = vcodec === 'avc' || (vcodec === 'av1' && acodec === 'aac');
-  const ext = useMp4 ? 'mp4' : 'webm';
+  if (!vcodec) throw new Error(t('이 브라우저에서 사용할 수 있는 비디오 인코더가 없어요.'));
+  // WebKit before macOS 26 has VideoEncoder but no AudioEncoder → uncompressed PCM in a .mov
+  const acodec = (await canEncodeAudio('aac')) ? 'aac' : (await canEncodeAudio('opus')) ? 'opus' : 'pcm-s16';
+  const pcm = acodec === 'pcm-s16';
+  const useMp4 = !pcm && (vcodec === 'avc' || (vcodec === 'av1' && acodec === 'aac'));
+  const ext = pcm ? 'mov' : useMp4 ? 'mp4' : 'webm';
+  const mime = pcm ? 'video/quicktime' : useMp4 ? 'video/mp4' : 'video/webm';
   const baseName = file.name.replace(/\.[^.]+$/, '');
   let writable: FileSystemWritableFileStream | null = null;
   let savedTo: string | undefined;
@@ -144,7 +148,7 @@ export async function exportVideo(
     try {
       const handle = await picker({
         suggestedName: `${baseName} (Pulsedrop).${ext}`,
-        types: [{ description: 'Video', accept: { [useMp4 ? 'video/mp4' : 'video/webm']: ['.' + ext] } }],
+        types: [{ description: 'Video', accept: { [mime]: ['.' + ext] } }],
       });
       writable = await handle.createWritable();
       savedTo = handle.name;
@@ -185,7 +189,11 @@ export async function exportVideo(
   engine.fx.boost = o.boost;
 
   const output = new Output({
-    format: useMp4 ? new Mp4OutputFormat({ fastStart: writable ? false : 'in-memory' }) : new WebMOutputFormat(),
+    format: pcm
+      ? new MovOutputFormat({ fastStart: writable ? false : 'in-memory' })
+      : useMp4
+        ? new Mp4OutputFormat({ fastStart: writable ? false : 'in-memory' })
+        : new WebMOutputFormat(),
     target: writable ? new StreamTarget(writable as any, { chunked: true }) : new BufferTarget(),
   });
   const video = new CanvasSource(canvas, {
@@ -195,7 +203,7 @@ export async function exportVideo(
     latencyMode: 'quality',
   } as any);
   output.addVideoTrack(video, { frameRate: o.fps });
-  const audioSrc = new AudioBufferSource({ codec: acodec, bitrate: acodec === 'aac' ? 256_000 : 192_000 });
+  const audioSrc = new AudioBufferSource(pcm ? { codec: 'pcm-s16' } : { codec: acodec, bitrate: acodec === 'aac' ? 256_000 : 192_000 });
   output.addAudioTrack(audioSrc);
   await output.start();
 
@@ -291,8 +299,8 @@ export async function exportVideo(
   }
   onProgress({ phase: 'done', p: 1 });
   const codecLabel = vcodec === 'avc' ? 'H.264' : vcodec.toUpperCase();
-  const audioLabel = acodec === 'aac' ? 'AAC' : 'Opus';
-  if (writable) return { savedTo, plan, analysis, codec: codecLabel, audioCodec: audioLabel };
+  const audioLabel = acodec === 'aac' ? 'AAC' : acodec === 'opus' ? 'Opus' : 'PCM';
+  if (writable) return { ext, savedTo, plan, analysis, codec: codecLabel, audioCodec: audioLabel };
   const buf = (output.target as BufferTarget).buffer!;
-  return { blob: new Blob([buf], { type: useMp4 ? 'video/mp4' : 'video/webm' }), plan, analysis, codec: codecLabel, audioCodec: audioLabel };
+  return { blob: new Blob([buf], { type: mime }), ext, plan, analysis, codec: codecLabel, audioCodec: audioLabel };
 }

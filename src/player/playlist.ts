@@ -1,5 +1,6 @@
 // Winamp-style playlist: local files (web: File objects, mac app: paths that persist).
 import { native } from '../platform';
+import { t as tr } from '../i18n';
 
 export interface Track {
   id: string;
@@ -7,7 +8,7 @@ export interface Track {
   artist: string;
   album: string;
   duration: number; // s, 0 = unknown
-  path?: string; // mac app
+  path?: string; // desktop app
   file?: File; // browser (or a cached read)
   tagged?: boolean;
 }
@@ -36,6 +37,15 @@ export function displayName(t: Track) {
 
 const STORE = 'pulsedrop.playlist.v1';
 
+const MIME: Record<string, string> = {
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', alac: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', aif: 'audio/aiff', aiff: 'audio/aiff',
+  flac: 'audio/flac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', webm: 'audio/webm', caf: 'audio/x-caf',
+};
+/** WebKit's <audio> is happier with a typed Blob */
+export function mimeFor(path: string) {
+  return MIME[path.replace(/^.*\./, '').toLowerCase()] ?? '';
+}
+
 export class Playlist {
   tracks: Track[] = [];
   current = -1; // index into tracks
@@ -60,9 +70,8 @@ export class Playlist {
     const added: Track[] = [];
     for (const f of files) {
       if (!AUDIO_EXT.test(f.name) && !f.type.startsWith('audio/')) continue;
-      const path = native?.pathForFile(f) || undefined;
       const { artist, title } = titleFromName(f.name);
-      added.push({ id: newId(), title, artist, album: '', duration: 0, file: path ? undefined : f, path });
+      added.push({ id: newId(), title, artist, album: '', duration: 0, file: f });
     }
     return this.insert(added);
   }
@@ -186,9 +195,9 @@ export class Playlist {
     if (t.file) return t.file;
     if (t.path && native) {
       const bytes = await native.readFile(t.path);
-      return new File([bytes as BlobPart], t.path.replace(/^.*[\\/]/, ''));
+      return new File([bytes as BlobPart], t.path.replace(/^.*[\\/]/, ''), { type: mimeFor(t.path) });
     }
-    throw new Error('파일을 다시 불러와야 해요 (브라우저는 새로고침하면 목록의 파일에 접근할 수 없습니다).');
+    throw new Error(tr('파일을 다시 불러와야 해요 (브라우저는 새로고침하면 목록의 파일에 접근할 수 없습니다).'));
   }
 
   /** read tags (title/artist/album/duration) in the background */
@@ -242,7 +251,7 @@ export class Playlist {
     if (!native) return; // browser File objects can't be stored
     try {
       const data = {
-        tracks: this.tracks.map(({ id, title, artist, album, duration, path, tagged }) => ({ id, title, artist, album, duration, path, tagged })),
+        tracks: this.tracks.filter((t) => t.path).map(({ id, title, artist, album, duration, path, tagged }) => ({ id, title, artist, album, duration, path, tagged })),
         current: this.current,
         shuffle: this.shuffle,
         repeat: this.repeat,

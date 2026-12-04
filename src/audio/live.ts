@@ -1,5 +1,6 @@
 import { MusicAnalyzer } from './music';
 import { native } from '../platform';
+import { t } from '../i18n';
 
 export type SourceKind = 'display' | 'device' | 'file' | 'none';
 
@@ -56,6 +57,8 @@ export class LiveAudio {
   private w = 0;
   private lastChunkPerf = 0;
   private peak = 0.1;
+  private rate = 48000;
+  private nativeStream = false;
   readonly waveL = new Float32Array(1024);
   readonly waveR = new Float32Array(1024);
   /** seconds to shift visuals relative to the analysed audio (+ = earlier) */
@@ -86,6 +89,7 @@ export class LiveAudio {
     this.label = label;
     this.src = node;
     this.analyzer = new MusicAnalyzer(ctx.sampleRate);
+    this.rate = ctx.sampleRate;
     this.tap = new AudioWorkletNode(ctx, 'pcm-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
     this.tap.port.onmessage = (e) => this.onChunk(e.data.l, e.data.r);
     this.sink = ctx.createGain();
@@ -107,6 +111,10 @@ export class LiveAudio {
       /* already disconnected */
     }
     if (this.tap) this.tap.port.onmessage = null;
+    if (this.nativeStream) {
+      this.nativeStream = false;
+      native?.stopSystemAudio().catch(() => {});
+    }
     this.tap = null;
     this.src = null;
     this.stream?.getTracks().forEach((t) => t.stop());
@@ -122,9 +130,9 @@ export class LiveAudio {
   /** System audio (whole screen + "Share system audio") or a tab/window with its audio.
    *  In the macOS app there is no picker: the main process hands back system audio directly. */
   async startDisplay() {
-    const md = navigator.mediaDevices as any;
-    if (!md?.getDisplayMedia) throw new Error('이 브라우저는 화면 공유 오디오 캡처를 지원하지 않아요 (Chrome/Edge 권장).');
     if (native) return this.startNativeSystemAudio();
+    const md = navigator.mediaDevices as any;
+    if (!md?.getDisplayMedia) throw new Error(t('이 브라우저는 화면 공유 오디오 캡처를 지원하지 않아요 (Chrome/Edge 권장).'));
     const stream: MediaStream = await md.getDisplayMedia({
       video: { frameRate: { ideal: 1, max: 5 }, width: { max: 640 }, height: { max: 360 } },
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
@@ -137,47 +145,42 @@ export class LiveAudio {
     const audio = stream.getAudioTracks();
     if (!audio.length) {
       stream.getTracks().forEach((t) => t.stop());
-      throw new Error('공유 창에서 "오디오 공유"(시스템 오디오/탭 오디오)를 켜야 소리를 받을 수 있어요.');
+      throw new Error(t('공유 창에서 "오디오 공유"(시스템 오디오/탭 오디오)를 켜야 소리를 받을 수 있어요.'));
     }
     stream.getVideoTracks().forEach((t) => (t.enabled = false));
     const ctx = await this.ensureContext();
     const node = ctx.createMediaStreamSource(new MediaStream(audio));
-    await this.attach(node, 'display', audio[0].label || '시스템 오디오');
+    await this.attach(node, 'display', audio[0].label || t('시스템 오디오'));
     this.stream = stream;
     audio[0].addEventListener('ended', () => this.onEnded?.());
   }
 
+  /** macOS app: Core Audio process tap in the native side, PCM streamed over IPC. No AudioContext needed. */
   private async startNativeSystemAudio() {
-    let stream: MediaStream | null = null;
-    for (const mode of ['audio-only', 'with-video'] as const) {
-      try {
-        await native!.setCaptureMode(mode);
-        stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-        const a = stream.getAudioTracks();
-        if (a.length) break;
-        stream.getTracks().forEach((t) => t.stop());
-        stream = null;
-      } catch (e) {
-        stream = null;
-        if (mode === 'with-video') throw e;
-      }
-    }
-    if (!stream) throw new Error('시스템 오디오를 받지 못했어요.');
-    const audio = stream.getAudioTracks();
-    stream.getVideoTracks().forEach((t) => t.stop());
-    if (audio[0].readyState === 'ended') {
-      // macOS hands out an already-ended track when the permission is missing
-      stream.getTracks().forEach((t) => t.stop());
-      const err = new Error('NO_SYSTEM_AUDIO_PERMISSION');
-      err.name = 'NoSystemAudioPermission';
+    this.detach();
+    let res: { sampleRate: number };
+    try {
+      res = await native!.startSystemAudio(
+        (l, r) => this.nativeStream && this.onChunk(l, r),
+        () => {
+          if (!this.nativeStream) return;
+          this.nativeStream = false;
+          this.kind = 'none';
+          this.onEnded?.();
+        }
+      );
+    } catch (e: any) {
+      const code = String(e?.message ?? e);
+      const err = new Error(code);
+      err.name = code === 'PERMISSION' ? 'NoSystemAudioPermission' : code === 'OS_TOO_OLD' ? 'SystemAudioUnsupported' : 'SystemAudioFailed';
       throw err;
     }
-    const ctx = await this.ensureContext();
-    const node = ctx.createMediaStreamSource(new MediaStream(audio));
-    await this.attach(node, 'display', '시스템 오디오');
-    this.autoOffset = 0.02; // CoreAudio tap: very little capture latency
-    this.stream = stream;
-    audio[0].addEventListener('ended', () => this.onEnded?.());
+    this.nativeStream = true;
+    this.kind = 'display';
+    this.label = t('시스템 오디오');
+    this.rate = res.sampleRate;
+    this.analyzer = new MusicAnalyzer(res.sampleRate);
+    this.autoOffset = 0.02; // Core Audio tap: very little capture latency
   }
 
   static async listInputs() {
@@ -199,7 +202,7 @@ export class LiveAudio {
     const ctx = await this.ensureContext();
     const node = ctx.createMediaStreamSource(stream);
     const tr = stream.getAudioTracks()[0];
-    await this.attach(node, 'device', tr?.label || '입력 장치');
+    await this.attach(node, 'device', tr?.label || t('입력 장치'));
     this.stream = stream;
     tr?.addEventListener('ended', () => this.onEnded?.());
   }
@@ -241,7 +244,7 @@ export class LiveAudio {
       if (a > pk) pk = a;
     }
     // waveform AGC peak follower (fast attack, ~3 s release)
-    this.peak = pk > this.peak ? pk : this.peak * Math.pow(0.5, n / ((this.ctx?.sampleRate ?? 48000) * 1.5));
+    this.peak = pk > this.peak ? pk : this.peak * Math.pow(0.5, n / (this.rate * 1.5));
     this.analyzer?.push(mono);
     this.lastChunkPerf = performance.now();
   }

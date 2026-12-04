@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Pulsedrop listens to what your Mac is playing so the visuals can follow the beat. The audio never leaves your Mac.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Use a microphone, audio interface or loopback device as the visualizer input.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Show the song playing in Apple Music or Spotify and control playback from Pulsedrop.</string>
+</dict>
+</plist>

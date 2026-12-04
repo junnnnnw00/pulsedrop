@@ -1,0 +1,32 @@
+[package]
+name = "pulsedrop"
+version = "0.2.0"
+description = "Milkdrop presets, beat-synced — macOS app"
+authors = ["Junwoo Hong"]
+license = "MIT"
+repository = "https://github.com/junnnnnw00/pulsedrop"
+edition = "2021"
+rust-version = "1.88"
+
+[lib]
+name = "pulsedrop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-window-state = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# System audio: Core Audio process taps on macOS 14.2+ (PipeWire/Pulse on Linux, WASAPI on Windows)
+capture-system-or-process-audio = "1.4"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
