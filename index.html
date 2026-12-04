@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pulsedrop</title>
+  <link rel="icon" href="/src/icon-64.png" />
+  <meta name="description" content="Milkdrop presets, beat-synced. A Winamp-style music visualizer." />
+</head>
+<body>
+  <canvas id="stage" aria-label="비주얼라이저"></canvas>
+  <div id="dragStrip" class="drag-strip" hidden></div>
+
+  <!-- Milkdrop-style on-screen text: preset name on change (F4), fps (F5) -->
+  <div id="osd" class="osd" aria-live="polite"><span id="osdName"></span></div>
+  <div id="fpsOsd" class="osd-fps"></div>
+
+  <!-- Main window, permanently in Winamp "windowshade" mode -->
+  <div id="bar" class="win shade" role="toolbar" aria-label="Pulsedrop">
+    <div id="barGrip" class="shade-grip" title="끌어서 옮기기"></div>
+    <div class="lcd" title="스펙트럼, 지금 곡 또는 프리셋, 마디 안 박자 위치, BPM">
+      <canvas id="spec" width="47" height="14" aria-hidden="true"></canvas>
+      <div class="ticker"><span id="tickerText">PULSEDROP</span></div>
+      <span id="srcTag" class="tag"></span>
+      <span class="leds" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span id="bpm" class="bpm">---</span>
+    </div>
+    <div class="cbuttons" id="transport" role="group" aria-label="곡">
+      <button id="tPrev" class="cb" title="이전 곡 (Z)" aria-label="이전 곡"><svg viewBox="0 0 14 12"><path d="M2 1h2v10H2zM13 1v10L5 6z"/></svg></button>
+      <button id="tPlay" class="cb" title="재생 (X)" aria-label="재생"><svg viewBox="0 0 14 12"><path d="M3 1v10l9-5z"/></svg></button>
+      <button id="tPause" class="cb" title="일시정지 (C)" aria-label="일시정지"><svg viewBox="0 0 14 12"><path d="M3 1h3v10H3zM8 1h3v10H8z"/></svg></button>
+      <button id="tStop" class="cb" title="정지 (V)" aria-label="정지"><svg viewBox="0 0 14 12"><path d="M2 1h10v10H2z"/></svg></button>
+      <button id="tNext" class="cb" title="다음 곡 (B)" aria-label="다음 곡"><svg viewBox="0 0 14 12"><path d="M1 1v10l8-5zM10 1h2v10h-2z"/></svg></button>
+    </div>
+    <div class="cbuttons vis" role="group" aria-label="프리셋">
+      <span class="grp">VIS</span>
+      <button id="bBack" class="cb" title="이전 프리셋 (Backspace)" aria-label="이전 프리셋"><svg viewBox="0 0 14 12"><path d="M9 1 4 6l5 5V8.5L6.5 6 9 3.5z"/></svg></button>
+      <button id="bNext" class="cb" title="다음 프리셋, 다음 박에 전환 (Space)" aria-label="다음 프리셋"><svg viewBox="0 0 14 12"><path d="m5 1 5 5-5 5V8.5L7.5 6 5 3.5z"/></svg></button>
+      <button id="bCut" class="cb" title="하드컷 (H)" aria-label="하드컷"><svg viewBox="0 0 14 12"><path d="M9 0 3 7h4l-2 5 7-7.5H8L10 0z"/></svg></button>
+      <button id="bLock" class="tb" title="자동 전환 켜기/끄기 (K)" aria-pressed="false"><i class="led"></i><span>AUTO</span></button>
+      <button id="bFav" class="cb" title="즐겨찾기 (+)" aria-label="즐겨찾기" aria-pressed="false"><svg viewBox="0 0 14 12"><path d="M7 0l2 4 4 .5-3 3 1 4.5-4-2.2L3 12l1-4.5-3-3L5 4z"/></svg></button>
+      <button id="bBan" class="cb" title="다시 안 보기 (−)" aria-label="이 프리셋 다시 안 보기"><svg viewBox="0 0 14 12"><path d="M3 1h2l2 3 2-3h2L8 6l3 5H9L7 8l-2 3H3l3-5z"/></svg></button>
+    </div>
+    <div class="cbuttons" role="group" aria-label="창">
+      <button id="bPl" class="tb" title="플레이리스트 (P)" aria-pressed="false"><i class="led"></i><span>PL</span></button>
+      <button id="bList" class="tb" title="Milkdrop 프리셋 목록 (L)" aria-pressed="false"><i class="led"></i><span>MD</span></button>
+      <button id="bSettings" class="tb" title="설정 (S)" aria-pressed="false"><i class="led"></i><span>OPT</span></button>
+      <button id="bExport" class="tb" title="영상 만들기 (E)" aria-pressed="false"><i class="led"></i><span>VID</span></button>
+      <button id="bFull" class="cb" title="전체 화면 (F)" aria-label="전체 화면"><svg viewBox="0 0 14 12"><path d="M1 1h4v2H3v2H1zM13 1H9v2h2v2h2zM1 11h4V9H3V7H1zM13 11H9V9h2V7h2z"/></svg></button>
+    </div>
+    <div id="seekRow" class="seekrow" hidden>
+      <span id="time" class="time">0:00</span>
+      <input id="seek" type="range" min="0" max="1000" value="0" aria-label="재생 위치" />
+      <input id="vol" type="range" min="0" max="1" step="0.02" value="1" aria-label="볼륨" title="볼륨" />
+    </div>
+  </div>
+
+  <!-- Start: where does the sound come from -->
+  <section id="start" class="win floating" aria-labelledby="startTitle" data-anchor="above-left">
+    <div class="titlebar"><h2 id="startTitle">PULSEDROP</h2></div>
+    <div class="win-body">
+      <p class="intro">Milkdrop 프리셋 <b id="presetCount">1,829</b>개를 박자에 맞춰 돌립니다. 소리를 어디서 가져올까요?</p>
+      <ol class="pl sources">
+        <li><button data-src="display">
+          <span class="pl-t">이 컴퓨터에서 나오는 소리</span>
+          <span class="pl-n">공유 창에서 화면 전체를 고르고 ‘시스템 오디오 공유’를 켜세요. 탭 하나만 골라도 됩니다.</span>
+        </button></li>
+        <li><button data-src="device">
+          <span class="pl-t">입력 장치</span>
+          <span class="pl-n">마이크, 오디오 인터페이스, BlackHole 같은 루프백</span>
+        </button></li>
+        <li><button data-src="file">
+          <span class="pl-t">음악 파일 재생 (플레이리스트)</span>
+          <span class="pl-n">파일이나 폴더를 창에 끌어다 놓아도 됩니다</span>
+        </button></li>
+        <li><button data-src="export">
+          <span class="pl-t">음악 파일로 영상 만들기</span>
+          <span class="pl-n">곡 구조를 분석해 섹션마다 장면을 고르고 MP4로 저장</span>
+        </button></li>
+      </ol>
+      <p class="foot">Space 다음 프리셋, H 하드컷, 화면을 누르거나 끌어 보세요. F1 단축키 전체</p>
+    </div>
+  </section>
+
+  <!-- Playlist (Winamp playlist editor) -->
+  <aside id="playlist" class="win floating" hidden aria-labelledby="plyTitle" data-anchor="above-left">
+    <div class="titlebar"><h2 id="plyTitle">PLAYLIST EDITOR</h2><button class="x" data-close="playlist" aria-label="닫기">×</button></div>
+    <div class="win-body pl-body" id="plyBody">
+      <ol id="tracks" class="pl tracks" aria-label="플레이리스트"></ol>
+      <p id="plyEmpty" class="pl-empty">음악 파일이나 폴더를 여기에 끌어다 놓거나 ADD를 누르세요.</p>
+      <div id="upNextBox" hidden>
+        <p class="label" id="upNextLabel">UP NEXT</p>
+        <ol id="upNext" class="pl tracks small" aria-label="다음 곡"></ol>
+      </div>
+      <div class="pl-foot">
+        <button id="pAdd" class="tb" title="파일 추가"><span>ADD</span></button>
+        <button id="pAddDir" class="tb" title="폴더 추가"><span>DIR</span></button>
+        <button id="pRem" class="tb" title="선택한 곡 빼기 (Delete)"><span>REM</span></button>
+        <button id="pSort" class="tb" title="정렬: 제목 → 아티스트 → 파일 경로"><span>SORT</span></button>
+        <button id="pSave" class="tb" title="M3U로 저장"><span>SAVE</span></button>
+        <button id="pLoad" class="tb" title="M3U 불러오기"><span>LOAD</span></button>
+        <span class="spacer"></span>
+        <button id="pShuf" class="tb" title="셔플 (S는 설정이라 여기서만)" aria-pressed="false"><i class="led"></i><span>SHUF</span></button>
+        <button id="pRep" class="tb" title="반복: 끔 → 전체 → 한 곡" aria-pressed="false"><i class="led"></i><span id="pRepText">REP</span></button>
+      </div>
+      <p id="plyCount" class="pl-count"></p>
+    </div>
+  </aside>
+  <input id="addPick" type="file" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg,.aac,.aiff,.opus" multiple hidden />
+  <input id="addDirPick" type="file" webkitdirectory multiple hidden />
+
+  <!-- Milkdrop preset list -->
+  <aside id="browser" class="win floating" hidden aria-labelledby="plTitle" data-anchor="above-left">
+    <div class="titlebar"><h2 id="plTitle">MILKDROP PRESETS</h2><button class="x" data-close="browser" aria-label="닫기">×</button></div>
+    <div class="win-body pl-body">
+      <ol id="plist" class="pl presets"></ol>
+      <div class="pl-foot">
+        <input id="search" type="search" placeholder="찾기: geiss, flexi…" autocomplete="off" aria-label="프리셋 찾기" />
+        <label class="tb small"><input type="checkbox" id="fFav" /><i class="led"></i><span>FAV</span></label>
+        <label class="tb small"><input type="checkbox" id="fBan" /><i class="led"></i><span>HID</span></label>
+      </div>
+      <p id="plCount" class="pl-count"></p>
+    </div>
+  </aside>
+
+  <!-- Settings -->
+  <aside id="settings" class="win floating" hidden aria-labelledby="optTitle" data-anchor="above-right">
+    <div class="titlebar"><h2 id="optTitle">OPTIONS</h2><button class="x" data-close="settings" aria-label="닫기">×</button></div>
+    <div class="win-body">
+      <fieldset>
+        <legend>소리</legend>
+        <div class="seg" id="srcSeg">
+          <button data-src="display">시스템·탭</button>
+          <button data-src="device">입력 장치</button>
+          <button data-src="file">파일</button>
+        </div>
+        <select id="deviceSel" hidden aria-label="입력 장치 선택"></select>
+        <p id="srcLabel" class="hint"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>장면 고르기</legend>
+        <div class="seg" data-setting="mode">
+          <button data-v="auto">음악에 맞춤</button>
+          <button data-v="shuffle">무작위</button>
+          <button data-v="locked">고정</button>
+        </div>
+        <label class="row"><span>바꾸는 빈도</span><input type="range" id="pace" min="0.5" max="2" step="0.1" /></label>
+        <label class="check"><input type="checkbox" id="favOnly" /><i class="led"></i>즐겨찾기에서만 고르기</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>전환</legend>
+        <div class="seg" data-setting="style">
+          <button data-v="smooth">부드럽게</button>
+          <button data-v="punchy">짧고 세게</button>
+          <button data-v="classic">Milkdrop 원본</button>
+        </div>
+        <label class="check"><input type="checkbox" id="hardCuts" /><i class="led"></i>드롭에서 하드컷</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>비트 반응</legend>
+        <label class="row"><span>비트 부스트</span><input type="range" id="boost" min="0" max="1" step="0.05" /><output id="boostOut"></output></label>
+        <div class="seg" data-setting="levels">
+          <button data-v="enhanced">향상된 분석</button>
+          <button data-v="classic">원본 Milkdrop 분석</button>
+        </div>
+        <label class="row"><span>싱크 보정</span><input type="range" id="sync" min="-150" max="150" step="5" /><output id="syncOut"></output></label>
+        <p class="hint">부스트 0%는 프리셋 원본 움직임 그대로. 화면이 소리보다 늦으면 싱크를 오른쪽으로.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>화질</legend>
+        <div class="seg" data-setting="quality">
+          <button data-v="auto">자동</button>
+          <button data-v="high">높음</button>
+          <button data-v="medium">중간</button>
+          <button data-v="low">낮음</button>
+        </div>
+        <label class="check"><input type="checkbox" id="showName" /><i class="led"></i>바뀔 때 프리셋 이름 띄우기 (F4)</label>
+        <label class="check"><input type="checkbox" id="showFps" /><i class="led"></i>FPS 띄우기 (F5)</label>
+      </fieldset>
+    </div>
+  </aside>
+
+  <!-- Export -->
+  <section id="exportDlg" class="win floating" hidden aria-labelledby="exTitle" data-anchor="center">
+    <div class="titlebar"><h2 id="exTitle">VIDEO EXPORT</h2><button class="x" data-close="exportDlg" aria-label="닫기">×</button></div>
+    <div class="win-body">
+      <div id="exForm">
+        <label id="exDrop" class="drop">
+          <input id="exFile" type="file" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg,.aac" />
+          <span id="exFileName">음악 파일을 고르거나 여기에 끌어다 놓으세요</span>
+        </label>
+        <div class="grid2">
+          <div><p class="label">비율</p>
+            <div class="seg" data-ex="aspect"><button data-v="16:9">16:9</button><button data-v="9:16">9:16</button><button data-v="1:1">1:1</button></div></div>
+          <div><p class="label">해상도</p>
+            <div class="seg" data-ex="res"><button data-v="720">720p</button><button data-v="1080">1080p</button><button data-v="1440">1440p</button><button data-v="2160">4K</button></div></div>
+          <div><p class="label">프레임</p>
+            <div class="seg" data-ex="fps"><button data-v="30">30</button><button data-v="60">60</button></div></div>
+          <div><p class="label">비트레이트</p>
+            <div class="seg" data-ex="quality"><button data-v="high">높음</button><button data-v="very-high">매우 높음</button></div></div>
+        </div>
+        <label class="check"><input type="checkbox" id="exTitleAnim" /><i class="led"></i>시작할 때 곡 제목 띄우기 (Milkdrop 스타일)</label>
+        <label class="check" id="exDiskRow"><input type="checkbox" id="exDisk" /><i class="led"></i>저장 위치를 먼저 고르고 바로 기록 (긴 곡용)</label>
+        <p class="hint">전환 스타일, 비트 부스트, 하드컷, 즐겨찾기 설정은 OPTIONS 값을 그대로 씁니다.</p>
+        <button id="exGo" class="big" disabled>영상 만들기</button>
+      </div>
+      <div id="exRun" hidden>
+        <div class="lcd lcd-block"><p id="exPhase"></p><p id="exDetail"></p></div>
+        <div class="bar"><i id="exBar"></i></div>
+        <button id="exCancel" class="big">취소</button>
+      </div>
+      <div id="exDone" hidden>
+        <video id="exVideo" controls playsinline></video>
+        <p id="exSummary" class="hint"></p>
+        <div class="row-actions">
+          <a id="exDownload" class="big" download>다운로드</a>
+          <button id="exAgain" class="big">다른 곡</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Help -->
+  <section id="help" class="win floating" hidden aria-labelledby="helpTitle" data-anchor="center">
+    <div class="titlebar"><h2 id="helpTitle">KEYS</h2><button class="x" data-close="help" aria-label="닫기">×</button></div>
+    <div class="win-body">
+      <p class="hint">Milkdrop에서 쓰던 키 배치를 그대로 살렸습니다.</p>
+      <dl class="keys">
+        <dt>Z X C V B</dt><dd>이전 곡 / 재생 / 일시정지 / 정지 / 다음 곡 (Winamp)</dd>
+        <dt>Space</dt><dd>다음 프리셋 (다음 박에 맞춰)</dd>
+        <dt>H</dt><dd>하드컷</dd>
+        <dt>Backspace</dt><dd>이전 프리셋</dd>
+        <dt>K, Scroll Lock</dt><dd>지금 프리셋 고정 / 해제</dd>
+        <dt>R</dt><dd>음악에 맞춤 ↔ 무작위</dd>
+        <dt>P / L</dt><dd>플레이리스트 / Milkdrop 프리셋 목록</dd>
+        <dt>+ / −</dt><dd>즐겨찾기 / 다시 안 보기</dd>
+        <dt>[ / ]</dt><dd>비트 부스트 줄이기 / 늘리기</dd>
+        <dt>T</dt><dd>곡 제목 애니메이션</dd>
+        <dt>F4 / F5</dt><dd>프리셋 이름 / FPS</dd>
+        <dt>F</dt><dd>전체 화면</dd>
+        <dt>U</dt><dd>바까지 전부 숨기기</dd>
+        <dt>S / E</dt><dd>설정 / 영상 만들기</dd>
+        <dt>화면 누르기</dt><dd>그 자리에서 터지기. 끌면 소용돌이가 따라오고, 두 손가락은 확대·회전, 두 번 탭은 다음 프리셋</dd>
+      </dl>
+    </div>
+  </section>
+
+  <input id="filePick" type="file" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg,.aac" hidden />
+  <div id="toast" class="toast" role="status" hidden></div>
+  <div id="dropHint" class="drop-hint" hidden><span>놓으면 재생합니다</span></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

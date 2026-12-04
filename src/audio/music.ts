@@ -1,0 +1,269 @@
+import { HopAnalyzer, MilkdropLevels, type HopFrame } from './features';
+import { LiveBeatTracker } from './beat';
+
+export type LevelsMode = 'enhanced' | 'classic';
+
+export interface BeatSource {
+  bpm: number;
+  confidence: number;
+  phaseAt(t: number): { beat: number; phase: number; since: number; index: number; barBeat: number };
+}
+
+export interface MusicFrame {
+  t: number;
+  bass: number; mid: number; treb: number;
+  bass_att: number; mid_att: number; treb_att: number;
+  bpm: number;
+  beatConf: number;
+  beatPhase: number; // 0..1
+  beatIndex: number;
+  barBeat: number; // 0..3 (0 = downbeat)
+  beatPulse: number; // 0..1, decays after each (predicted) beat
+  barPulse: number; // 0..1 on downbeats only
+  flash: number; // 0..1 after drops
+  energy: number; // 0..1 overall intensity
+  level: number; // 0..1 loudness relative to recent peak
+  brightness: number; // 0..1 spectral centroid
+  percussive: number; // 0..1
+  silence: boolean;
+}
+
+export type MusicEventType = 'section' | 'drop' | 'break';
+export interface MusicEvent {
+  type: MusicEventType;
+  t: number;
+  strength: number;
+}
+
+const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const ema = (prev: number, x: number, dt: number, tau: number) => prev + (1 - Math.exp(-dt / tau)) * (x - prev);
+const smoothstep = (a: number, b: number, x: number) => {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Causal music analysis shared by live mode and export:
+ * levels (Milkdrop vars), onset detection, beat tracking, energy/brightness, section/drop events.
+ */
+export class MusicAnalyzer {
+  readonly hop: HopAnalyzer;
+  readonly levels: MilkdropLevels;
+  readonly tracker: LiveBeatTracker;
+  beatSource: BeatSource;
+  readonly hopSec: number;
+  readonly winDelay: number;
+  events: MusicEvent[] = [];
+
+  // onset detection
+  private odfMean = 0;
+  private lowMean = 0;
+  private oMean = 0;
+  private oVar = 0.01;
+  private oPrev = 0;
+  private oPrev2 = 0;
+  private lastOnset = -1;
+  private onsetTimes: number[] = [];
+
+  // energy / character
+  private dbShort = -90;
+  private dbMid = -90;
+  private dbHi = -30;
+  private centroidS = 1500;
+  private bassRatioS = 0.3;
+  energy = 0;
+  level = 0;
+  brightness = 0.5;
+  percussive = 0;
+  private flash = 0;
+  private flashT = -10;
+
+  // novelty
+  private fast = [0, 0, 0, 0];
+  private slow = [0, 0, 0, 0];
+  private slowVar = [0.02, 0.02, 0.02, 0.02];
+  private lastSection = 0;
+  private lastDrop = -100;
+  private lastBreak = -100;
+  private dbSlow = -90;
+  private musicStart = -1;
+  private bassPeak = -120;
+  private bassHist = new Float32Array(18).fill(200);
+  private bassHistI = 0;
+  private novMean = 0.3;
+  private novVar = 0.02;
+  private bassShort = 0.3;
+  private noveltyPrev = 0;
+  private now = 0;
+
+  onHop?: (f: HopFrame, a: MusicAnalyzer, odf: number, low: number) => void;
+
+  constructor(sampleRate: number) {
+    this.hop = new HopAnalyzer(sampleRate);
+    this.hopSec = this.hop.hopSec;
+    this.winDelay = 1024 / sampleRate;
+    this.levels = new MilkdropLevels(this.hopSec);
+    this.tracker = new LiveBeatTracker(this.hopSec);
+    this.beatSource = this.tracker;
+  }
+
+  get time() {
+    return this.hop.time;
+  }
+
+  push(mono: Float32Array) {
+    this.hop.push(mono, (f) => this.process(f));
+  }
+
+  private process(f: HopFrame) {
+    const dt = this.hopSec;
+    const t = f.t;
+    this.now = t;
+    this.levels.update(f);
+
+    // ----- onset detection function -----
+    const raw = 0.5 * f.flux + 0.35 * f.fluxLow + 0.15 * f.fluxHigh;
+    this.odfMean = ema(this.odfMean, raw, dt, 0.5);
+    const odf = Math.max(0, raw - this.odfMean);
+    this.lowMean = ema(this.lowMean, f.fluxLow, dt, 0.5);
+    const low = Math.max(0, f.fluxLow - this.lowMean);
+    // onsets peak when they reach the centre of the analysis window → report beat times there
+    this.tracker.push(odf, low, t - this.winDelay, f.chroma);
+
+    // peak picking (one hop delay)
+    const dev = this.oPrev - this.oMean;
+    if (
+      this.oPrev > this.oPrev2 && this.oPrev >= odf &&
+      dev > 1.5 * Math.sqrt(this.oVar) && t - this.lastOnset > 0.09
+    ) {
+      this.lastOnset = t - dt;
+      this.onsetTimes.push(t - dt);
+    }
+    const a = 1 - Math.exp(-dt / 2);
+    const d = odf - this.oMean;
+    this.oMean += a * d;
+    this.oVar += a * (d * d - this.oVar);
+    this.oPrev2 = this.oPrev;
+    this.oPrev = odf;
+    while (this.onsetTimes.length && this.onsetTimes[0] < t - 4) this.onsetTimes.shift();
+    const rate = this.onsetTimes.length / 4;
+
+    // ----- energy & character -----
+    const db = 20 * Math.log10(f.rms + 1e-9);
+    this.dbShort = ema(this.dbShort, db, dt, 0.3);
+    this.dbMid = ema(this.dbMid, db, dt, 2);
+    if (this.dbMid > this.dbHi) this.dbHi = this.dbMid;
+    else this.dbHi -= dt / 8; // release 1 dB / 8 s
+    if (this.dbHi < -60) this.dbHi = -60;
+    // loudness: relative to the recent peak (adapts to any volume) blended with absolute level
+    const rel = clamp01((this.dbMid - (this.dbHi - 18)) / 18);
+    const abs = clamp01((this.dbMid + 40) / 28); // −40 dBFS → 0, −12 dBFS → 1
+    this.level = 0.55 * rel + 0.45 * abs;
+    const silent = this.dbShort < -58;
+    this.energy = silent ? 0 : clamp01(0.75 * this.level + 0.25 * clamp01((rate - 1) / 5));
+    if (f.centroid > 0) this.centroidS = ema(this.centroidS, f.centroid, dt, 1.5);
+    this.brightness = clamp01((Math.log2(this.centroidS) - Math.log2(500)) / (Math.log2(5000) - Math.log2(500)));
+    this.bassRatioS = ema(this.bassRatioS, f.bassRatio, dt, 1.5);
+    this.percussive = clamp01((rate - 0.8) / 5) * (0.5 + 0.5 * this.beatSource.confidence);
+
+    // ----- novelty → section / drop / break -----
+    const v = [this.level, this.brightness, this.bassRatioS, clamp01(rate / 6)];
+    let nov = 0;
+    for (let i = 0; i < 4; i++) {
+      this.fast[i] = ema(this.fast[i], v[i], dt, 1.2);
+      const ds = this.fast[i] - this.slow[i];
+      this.slow[i] = ema(this.slow[i], v[i], dt, 10);
+      this.slowVar[i] = ema(this.slowVar[i], ds * ds, dt, 20);
+      nov += Math.abs(ds) / Math.sqrt(this.slowVar[i] + 0.004);
+    }
+    nov /= 4;
+    // bass peak envelope (slow release) with a short delay line for the drop detector
+    const bassDb = 20 * Math.log10(f.bass + 1e-6);
+    this.bassPeak = Math.max(bassDb, this.bassPeak - dt * 0.8);
+    this.bassHist[this.bassHistI] = this.bassPeak;
+    this.bassHistI = (this.bassHistI + 1) % this.bassHist.length;
+    const bassRef = this.bassHist[this.bassHistI]; // oldest ≈ 0.2 s ago
+    // adaptive threshold on novelty
+    const nd = nov - this.novMean;
+    this.novMean = ema(this.novMean, nov, dt, 30);
+    this.novVar = ema(this.novVar, nd * nd, dt, 30);
+    const novThr = Math.max(0.55, this.novMean + 2.5 * Math.sqrt(this.novVar));
+    this.bassShort = ema(this.bassShort, f.bassRatio, dt, 0.4);
+    if (silent) this.musicStart = -1;
+    else if (this.musicStart < 0) this.musicStart = t;
+    if (this.musicStart >= 0 && t - this.musicStart < 2.5) this.dbSlow = this.dbShort;
+    if (this.musicStart >= 0 && t - this.musicStart > 6) {
+      if (nov > novThr && this.noveltyPrev <= novThr && t - this.lastSection > 7) {
+        this.lastSection = t;
+        this.events.push({ type: 'section', t, strength: nov / novThr });
+      }
+      // drop, fast path: the first kick that lands far above the recent bass peaks (bass returning after a
+      // build-up/breakdown). Compared with the peak envelope from ~0.2 s ago, so it fires on that very kick.
+      const bassJump = bassDb - bassRef;
+      // drop, slow path: overall loudness jump with more bass
+      const jumpDb = this.dbShort - this.dbSlow;
+      const dropScore = jumpDb / 6 + Math.max(0, this.bassShort - this.bassRatioS) * 3;
+      if (((bassJump > 8 && this.dbShort > -45) || (dropScore > 1 && jumpDb > 3 && low > 0)) && t - this.lastDrop > 8) {
+        this.lastDrop = t;
+        this.lastSection = t;
+        this.flash = 1;
+        this.flashT = t;
+        this.events.push({ type: 'drop', t, strength: dropScore });
+      }
+      if (jumpDb < -7 && t - this.lastBreak > 8) {
+        this.lastBreak = t;
+        this.events.push({ type: 'break', t, strength: -jumpDb / 6 });
+      }
+    }
+    this.noveltyPrev = nov;
+    this.dbSlow = this.dbSlow < -80 ? this.dbShort : ema(this.dbSlow, this.dbShort, dt, 3);
+
+    this.onHop?.(f, this, odf, low);
+  }
+
+  /** Build the per-render-frame state at visual time `t` (may be slightly ahead of analysis time). */
+  frameAt(t: number, mode: LevelsMode, out?: MusicFrame): MusicFrame {
+    const L = this.levels;
+    const bs = this.beatSource;
+    const ph = bs.phaseAt(t);
+    const conf = bs.confidence;
+    const c = smoothstep(0.2, 0.55, conf);
+    const period = bs.bpm > 0 ? 60 / bs.bpm : 0.5;
+    const tau = Math.min(0.13, 0.28 * period);
+    const predicted = bs.bpm > 0 && ph.since >= 0 ? Math.exp(-ph.since / tau) : 0;
+    const beatPulse = c * predicted + (1 - c) * L.env[0];
+    const flash = this.flash * Math.exp(-Math.max(0, t - this.flashT) / 0.35);
+
+    const enhanced = mode === 'enhanced';
+    let bass = enhanced ? L.enh[0] : L.val[0];
+    if (enhanced) bass = Math.min(4, bass + 0.55 * c * predicted * (0.4 + 0.6 * this.energy));
+    const o = out ?? ({} as MusicFrame);
+    o.t = t;
+    o.bass = bass;
+    o.mid = enhanced ? L.enh[1] : L.val[1];
+    o.treb = enhanced ? L.enh[2] : L.val[2];
+    o.bass_att = enhanced ? L.enhAtt[0] : L.att[0];
+    o.mid_att = enhanced ? L.enhAtt[1] : L.att[1];
+    o.treb_att = enhanced ? L.enhAtt[2] : L.att[2];
+    o.bpm = bs.bpm;
+    o.beatConf = conf;
+    o.beatPhase = ph.phase;
+    o.beatIndex = ph.index;
+    o.barBeat = ph.barBeat;
+    o.beatPulse = beatPulse;
+    o.barPulse = ph.barBeat === 0 ? beatPulse : 0;
+    o.flash = flash;
+    o.energy = this.energy;
+    o.level = this.level;
+    o.brightness = this.brightness;
+    o.percussive = this.percussive;
+    o.silence = this.dbShort < -58;
+    return o;
+  }
+
+  drainEvents() {
+    const e = this.events;
+    this.events = [];
+    return e;
+  }
+}

@@ -1,0 +1,1298 @@
+import './styles.css';
+import { Library, type PresetInfo } from './director/library';
+import { Director, type DirectorMode, type TransitionStyle } from './director/director';
+import { Engine } from './engine/engine';
+import { LiveAudio } from './audio/live';
+import { NUM_LOG_BANDS } from './audio/features';
+import type { LevelsMode, MusicFrame } from './audio/music';
+import { exportVideo, type ExportOptions } from './export/exporter';
+import { Playlist, displayName, fmtTime, AUDIO_EXT, type Track } from './player/playlist';
+import { TouchInput } from './engine/touch';
+import { native, isMacApp, type NowPlaying } from './platform';
+
+// ================================================================ settings
+type Quality = 'auto' | 'high' | 'medium' | 'low';
+interface Settings {
+  mode: DirectorMode;
+  style: TransitionStyle;
+  pace: number;
+  favoritesOnly: boolean;
+  hardCuts: boolean;
+  boost: number;
+  levels: LevelsMode;
+  syncMs: number;
+  quality: Quality;
+  showName: boolean;
+  showFps: boolean;
+  volume: number;
+  bar?: { x: number; y: number };
+  ex: { aspect: string; res: string; fps: string; quality: string; title: boolean; disk: boolean };
+}
+const DEFAULTS: Settings = {
+  mode: 'auto', style: 'smooth', pace: 1, favoritesOnly: false, hardCuts: true, boost: 0.5, levels: 'enhanced',
+  syncMs: 0, quality: 'auto', showName: true, showFps: false, volume: 1,
+  ex: { aspect: '16:9', res: '1080', fps: '60', quality: 'high', title: true, disk: false },
+};
+const KEY = 'pulsedrop.settings.v1';
+let S: Settings = DEFAULTS;
+try {
+  const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+  S = { ...DEFAULTS, ...saved, ex: { ...DEFAULTS.ex, ...(saved.ex || {}) } };
+} catch { /* storage unavailable */ }
+const save = () => {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* ignore */ }
+};
+
+// ================================================================ dom helpers
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>('stage');
+let toastTimer = 0;
+function toast(msg: string, ms = 5000) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  const bar = barRect();
+  t.style.left = `${Math.max(8, bar.left)}px`;
+  t.style.bottom = bar.top > innerHeight / 2 ? `${innerHeight - bar.top + 6}px` : 'auto';
+  t.style.top = bar.top > innerHeight / 2 ? 'auto' : `${bar.bottom + 6}px`;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (t.hidden = true), ms);
+}
+
+// ================================================================ core objects
+const lib = new Library();
+const live = new LiveAudio();
+let engine: Engine;
+let director: Director;
+let exporting = false;
+
+const dpr = Math.min(2, window.devicePixelRatio || 1);
+let scale = dpr > 1 ? 0.75 : 1;
+const MAX_PIXELS = 3_700_000;
+function qualityScale() {
+  if (S.quality === 'high') return 1;
+  if (S.quality === 'medium') return 0.75;
+  if (S.quality === 'low') return 0.5;
+  return scale;
+}
+function applySize() {
+  let w = window.innerWidth * dpr * qualityScale();
+  let h = window.innerHeight * dpr * qualityScale();
+  const px = w * h;
+  if (px > MAX_PIXELS) {
+    const k = Math.sqrt(MAX_PIXELS / px);
+    w *= k;
+    h *= k;
+  }
+  engine.resize(w, h);
+  const mesh = S.quality === 'high' ? [64, 48] : S.quality === 'low' ? [40, 30] : [48, 36];
+  engine.setMesh(mesh[0], mesh[1]);
+}
+
+// ================================================================ LCD: ticker, spectrum, beat LEDs
+const tickerEl = $('tickerText');
+let tickerSrc = '';
+function ticker(text: string) {
+  if (text === tickerSrc) return;
+  tickerSrc = text;
+  tickerEl.classList.remove('scroll');
+  tickerEl.textContent = text;
+  requestAnimationFrame(() => {
+    const box = tickerEl.parentElement!;
+    if (tickerEl.scrollWidth <= box.clientWidth + 1) return;
+    // Winamp-style endless scroll: "text  ***  text", shifted by whole pixels
+    const sep = '  ***  ';
+    tickerEl.textContent = text + sep;
+    const w = tickerEl.scrollWidth;
+    tickerEl.textContent = text + sep + text + sep;
+    tickerEl.style.setProperty('--shift', `-${w}px`);
+    tickerEl.style.setProperty('--steps', String(Math.round(w / 2)));
+    tickerEl.style.setProperty('--dur', `${(w / 30).toFixed(1)}s`);
+    tickerEl.classList.add('scroll');
+  });
+}
+
+const spec = $<HTMLCanvasElement>('spec');
+const sctx = spec.getContext('2d')!;
+const SPEC_H = spec.height;
+// Winamp base-skin spectrum colours, top (red) → bottom (green)
+const VIS = ['#ef3110', '#ce2910', '#d65a00', '#d66600', '#d68100', '#d69900', '#c6aa00', '#a6b500', '#84c600', '#5ece10', '#29ce10', '#2ab510', '#1ea510', '#189410'];
+const specVal = new Float32Array(NUM_LOG_BANDS);
+const specPeak = new Float32Array(NUM_LOG_BANDS);
+const specMax = new Float32Array(NUM_LOG_BANDS).fill(-3);
+function drawSpectrum(dt: number) {
+  sctx.clearRect(0, 0, spec.width, SPEC_H);
+  const bands = live.analyzer?.hop.out.logBands;
+  for (let b = 0; b < NUM_LOG_BANDS; b++) {
+    let v = 0;
+    if (bands && !mf.silence) {
+      const lb = bands[b];
+      specMax[b] = Math.max(lb, specMax[b] - dt * 0.25);
+      v = Math.max(0, Math.min(1, (lb - (specMax[b] - 3)) / 3));
+    }
+    specVal[b] = Math.max(v, specVal[b] - dt * 3.2);
+    specPeak[b] = Math.max(specVal[b], specPeak[b] - dt * 0.9);
+    const h = Math.round(specVal[b] * SPEC_H);
+    const x = b * 4;
+    for (let y = 0; y < h; y++) {
+      sctx.fillStyle = VIS[VIS.length - 1 - y] ?? VIS[0];
+      sctx.fillRect(x, SPEC_H - 1 - y, 3, 1);
+    }
+    const py = Math.round(specPeak[b] * (SPEC_H - 1));
+    if (py > 0) {
+      sctx.fillStyle = '#9c9cae';
+      sctx.fillRect(x, SPEC_H - 1 - py, 3, 1);
+    }
+  }
+}
+
+const leds = Array.from(document.querySelectorAll<HTMLElement>('.leds i'));
+leds[0].classList.add('down');
+
+// ================================================================ preset change → OSD + ticker
+let osdTimer = 0;
+let presetTicker = 'PULSEDROP';
+function showPreset(inf: PresetInfo) {
+  const name = inf.name.replace(/^[_\s]+/, '');
+  presetTicker = `${inf.i + 1}. ${name}`;
+  updateTicker();
+  if (S.showName) {
+    const o = $('osd');
+    $('osdName').textContent = name;
+    o.classList.add('show');
+    clearTimeout(osdTimer);
+    osdTimer = window.setTimeout(() => o.classList.remove('show'), 3200);
+  }
+  $('bFav').setAttribute('aria-pressed', String(lib.isFav(inf.i)));
+  markCurrentInList();
+}
+
+// ================================================================ idle frame (no input yet)
+const idle: MusicFrame = {
+  t: 0, bass: 1, mid: 1, treb: 1, bass_att: 1, mid_att: 1, treb_att: 1, bpm: 0, beatConf: 0, beatPhase: 0,
+  beatIndex: 0, barBeat: 0, beatPulse: 0, barPulse: 0, flash: 0, energy: 0.35, level: 0.3, brightness: 0.5,
+  percussive: 0.2, silence: false,
+};
+const mf = { ...idle } as MusicFrame;
+
+// ================================================================ touch / mouse play
+const touch = new TouchInput(canvas);
+touch.onDoubleTap = (type) => {
+  if (type === 'mouse') toggleFull();
+  else director.hardCut();
+};
+
+// ================================================================ render loop
+let last = performance.now();
+let emaDt = 16.7;
+const deltas: number[] = [];
+let refreshMs = 16.7;
+let slowFor = 0, fastFor = 0, cooldown = 0;
+let fpsShown = 0, fpsAcc = 0, fpsN = 0, hudT = 0;
+const eventLog: string[] = [];
+
+function loop(now: number) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(250, now - last);
+  last = now;
+  if (exporting) return; // give the GPU to the exporter
+
+  // refresh-rate estimate, then adaptive resolution
+  if (deltas.length < 90) {
+    deltas.push(dt);
+    if (deltas.length === 90) refreshMs = [...deltas].sort((a, b) => a - b)[45];
+  }
+  emaDt += 0.08 * (dt - emaDt);
+  if (S.quality === 'auto' && deltas.length >= 90) {
+    cooldown -= dt;
+    if (emaDt > refreshMs * 1.2) { slowFor += dt; fastFor = 0; } else if (emaDt < refreshMs * 1.06) { fastFor += dt; slowFor = 0; } else { slowFor = fastFor = 0; }
+    if (cooldown <= 0 && slowFor > 1500 && scale > 0.45) {
+      scale = Math.max(0.45, scale * 0.86);
+      applySize();
+      slowFor = 0;
+      cooldown = 2500;
+    } else if (cooldown <= 0 && fastFor > 6000 && scale < 1) {
+      scale = Math.min(1, scale * 1.08);
+      applySize();
+      fastFor = 0;
+      cooldown = 4000;
+    }
+  }
+
+  let frame: MusicFrame;
+  let events: any[] = [];
+  if (live.analyzer) {
+    const t = live.visualTime(S.syncMs / 1000);
+    frame = live.analyzer.frameAt(t, S.levels, mf);
+    events = live.analyzer.drainEvents();
+    for (const ev of events) eventLog.push(`${ev.type}@${ev.t.toFixed(2)}`);
+    const gain = live.waveform();
+    engine.setWaveform(live.waveL, live.waveR, gain);
+  } else {
+    idle.t = now / 1000;
+    frame = idle;
+  }
+  touch.update(dt / 1000);
+  director.update(frame, events);
+  engine.render(frame);
+
+  fpsAcc += dt;
+  fpsN++;
+  const barVisible = !document.body.classList.contains('idle') && !document.body.classList.contains('bare');
+  if (barVisible) {
+    const on = frame.beatConf > 0.25 ? frame.barBeat : -1;
+    for (let i = 0; i < 4; i++) leds[i].classList.toggle('on', i === on && frame.beatPulse > 0.25);
+  }
+  if (now - hudT > 33) {
+    const hdt = (now - hudT) / 1000;
+    hudT = now;
+    if (barVisible) {
+      drawSpectrum(Math.min(0.2, hdt));
+      $('bpm').innerHTML = frame.bpm > 0 && frame.beatConf > 0.25 ? `${Math.round(frame.bpm)}<small>BPM</small>` : '---';
+      updateSeek();
+    }
+    if (fpsN > 20) {
+      fpsShown = 1000 / (fpsAcc / fpsN);
+      fpsAcc = fpsN = 0;
+    }
+    $('fpsOsd').textContent = S.showFps ? `${Math.round(fpsShown)} FPS  ${engine.width}x${engine.height}` : '';
+  }
+}
+
+// ================================================================ sources
+async function startSource(kind: string) {
+  try {
+    if (kind === 'display') await live.startDisplay();
+    else if (kind === 'device') {
+      await live.startDevice();
+      await fillDevices();
+    } else if (kind === 'file') {
+      $<HTMLInputElement>('filePick').click();
+      return;
+    } else if (kind === 'export') {
+      openWin('exportDlg');
+      return;
+    }
+    sourceStarted();
+  } catch (e: any) {
+    sourceError(e);
+  }
+}
+
+function sourceError(e: any) {
+  console.warn(e);
+  const name = e?.name || '';
+  if (name === 'NoSystemAudioPermission') {
+    toast('시스템 오디오 권한이 꺼져 있어요. 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음에서 Pulsedrop을 켠 뒤 앱을 다시 열어 주세요.', 12000);
+    native?.openPrivacySettings('screen');
+    return;
+  }
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    const mac = /Mac/.test(navigator.platform);
+    toast(
+      mac
+        ? '권한이 막혀 있어요. 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음(마이크는 ‘마이크’)에서 브라우저를 켜고 다시 시도하세요.'
+        : '권한이 거부됐어요. 주소창의 사이트 권한에서 허용한 뒤 다시 시도하세요.',
+      9000
+    );
+  } else if (name !== 'AbortError') {
+    toast(e?.message || String(e), 8000);
+  }
+}
+
+const SRC_TAG: Record<string, string> = { display: isMacApp ? 'MAC' : 'SYS', device: 'IN', file: 'FILE', none: '' };
+function sourceStarted() {
+  closeWin('start');
+  document.body.classList.remove('starting');
+  $('srcTag').textContent = SRC_TAG[live.kind] ?? '';
+  $('srcLabel').textContent = live.label ? `지금: ${live.label}` : '';
+  document.querySelectorAll<HTMLButtonElement>('#srcSeg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.src === live.kind)));
+  $('deviceSel').hidden = live.kind !== 'device';
+  if (live.kind !== 'display') np = null;
+  syncTransport();
+  updateTicker();
+  wake();
+}
+
+// ================================================================ player (Winamp-style playlist)
+const pl = new Playlist();
+let lastFile: File | null = null;
+let playToken = 0;
+async function playIndex(i: number) {
+  const t = pl.tracks[i];
+  if (!t) return;
+  const token = ++playToken;
+  pl.setCurrent(i);
+  try {
+    const f = await pl.load(t);
+    if (token !== playToken) return; // a newer request won
+    lastFile = f;
+    await live.startFile(f, displayName(t));
+    live.volume = S.volume;
+    sourceStarted();
+    if ('mediaSession' in navigator) {
+      // macOS Now Playing / Control Center / media keys
+      navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album });
+    }
+  } catch (e: any) {
+    toast(`${displayName(t)}: ${e?.message || e}`, 6000);
+  }
+}
+async function playFile(file: File) {
+  const added = pl.addFiles([file]);
+  if (added.length) playIndex(pl.tracks.indexOf(added[0]));
+}
+live.onTrack = (title) => {
+  engine.songTitle(title);
+  updateTicker();
+};
+live.onEnded = () => {
+  if (live.kind === 'file') {
+    const n = pl.nextIndex(true);
+    if (n >= 0) playIndex(n);
+    else updateTicker();
+  } else toast('소리 공유가 끝났어요. OPT › 소리에서 다시 연결하세요.');
+};
+function hasLocal() {
+  return live.kind === 'file' && !!live.media;
+}
+function transport(cmd: 'prev' | 'play' | 'pause' | 'stop' | 'next') {
+  if (np && live.kind === 'display' && native) {
+    const map = { prev: 'previous', play: 'play', pause: 'playpause', stop: 'stop', next: 'next' } as const;
+    native.control(np.app, map[cmd]).then(() => setTimeout(pollNowPlaying, 250));
+    return;
+  }
+  const m = live.media;
+  if (cmd === 'play') {
+    if (hasLocal() && m) {
+      if (m.paused) m.play();
+      else m.currentTime = 0; // Winamp: Play while playing restarts the track
+    } else if (pl.tracks.length) playIndex(Math.max(0, pl.current));
+    else openWin('playlist');
+  } else if (cmd === 'pause') {
+    if (m && hasLocal()) m.paused ? m.play() : m.pause();
+  } else if (cmd === 'stop') {
+    if (m && hasLocal()) {
+      m.pause();
+      m.currentTime = 0;
+    }
+  } else if (cmd === 'next') {
+    const n = pl.nextIndex(false);
+    if (n >= 0) playIndex(n);
+  } else if (cmd === 'prev') {
+    if (m && hasLocal() && m.currentTime > 3) m.currentTime = 0;
+    else {
+      const n = pl.prevIndex();
+      if (n >= 0) playIndex(n);
+    }
+  }
+  syncTransport();
+}
+function syncTransport() {
+  const usable = hasLocal() || pl.tracks.length > 0 || (!!np && live.kind === 'display');
+  $('transport').classList.toggle('off', !usable);
+  const showSeek = hasLocal() || (!!np && live.kind === 'display' && np.duration > 0);
+  $('seekRow').hidden = !showSeek;
+  $<HTMLInputElement>('seek').disabled = !hasLocal();
+  $('vol').hidden = !hasLocal();
+}
+function updateTicker() {
+  const t = pl.track;
+  if (hasLocal() && t) ticker(`${pl.current + 1}. ${displayName(t)}${t.duration ? ` (${fmtTime(t.duration)})` : ''}`);
+  else if (np && live.kind === 'display') ticker(`${np.artist ? np.artist + ' - ' : ''}${np.title}  [${np.app === 'Music' ? 'Apple Music' : 'Spotify'}]`);
+  else ticker(presetTicker);
+}
+for (const [id, cmd] of [['tPrev', 'prev'], ['tPlay', 'play'], ['tPause', 'pause'], ['tStop', 'stop'], ['tNext', 'next']] as const) {
+  $(id).addEventListener('click', () => transport(cmd));
+}
+if ('mediaSession' in navigator) {
+  const ms = navigator.mediaSession;
+  const h: [MediaSessionAction, () => void][] = [
+    ['play', () => transport('play')],
+    ['pause', () => transport('pause')],
+    ['stop', () => transport('stop')],
+    ['previoustrack', () => transport('prev')],
+    ['nexttrack', () => transport('next')],
+  ];
+  for (const [a, fn] of h) {
+    try {
+      ms.setActionHandler(a, fn);
+    } catch {
+      /* unsupported action */
+    }
+  }
+}
+
+// ---- now playing from Apple Music / Spotify (macOS app, system-audio mode)
+let np: NowPlaying | null = null;
+let npKey = '';
+let npTimer = 0;
+async function pollNowPlaying() {
+  if (!native || live.kind !== 'display') return;
+  try {
+    const key = npKey;
+    const list = await native.nowPlaying(false);
+    const cur = list.find((x) => x.state === 'playing') ?? list[0] ?? null;
+    const k = cur ? `${cur.app}|${cur.artist}|${cur.title}` : '';
+    if (cur && k !== key && cur.app === 'Music') {
+      const withQ = await native.nowPlaying(true);
+      const q = withQ.find((x) => x.app === 'Music');
+      if (q) cur.queue = q.queue;
+    } else if (cur && np && k === key) cur.queue = np.queue;
+    const changed = k !== npKey;
+    np = cur;
+    npKey = k;
+    if (changed) {
+      if (cur && key) engine.songTitle(`${cur.artist ? cur.artist + ' - ' : ''}${cur.title}`);
+      renderUpNext();
+    }
+    updateTicker();
+    syncTransport();
+  } catch {
+    /* app not scriptable / permission denied: keep the preset ticker */
+  }
+}
+if (native) npTimer = window.setInterval(pollNowPlaying, 1500);
+void npTimer;
+
+function renderUpNext() {
+  const box = $('upNextBox');
+  const q = np?.queue;
+  if (!np || !q || q.length < 2 || live.kind !== 'display') {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  $('upNextLabel').textContent = 'UP NEXT — Apple Music 재생 목록 순서 (더블클릭하면 그 곡으로)';
+  const ol = $('upNext');
+  ol.innerHTML = '';
+  for (const it of q.slice(1, 40)) {
+    const li = document.createElement('li');
+    li.dataset.i = String(it.i);
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = `${it.i}. ${it.artist ? it.artist + ' - ' : ''}${it.title}`;
+    const du = document.createElement('span');
+    du.className = 'du';
+    du.textContent = fmtTime(it.duration);
+    li.append(nm, du);
+    ol.appendChild(li);
+  }
+}
+$('upNext').addEventListener('dblclick', (e) => {
+  const li = (e.target as HTMLElement).closest('li[data-i]') as HTMLElement | null;
+  if (li && np && native) native.playQueueItem(np.app, +li.dataset.i!).then(() => setTimeout(pollNowPlaying, 300));
+});
+
+async function fillDevices() {
+  const sel = $<HTMLSelectElement>('deviceSel');
+  const devs = await LiveAudio.listInputs();
+  sel.innerHTML = '';
+  for (const d of devs) {
+    const o = document.createElement('option');
+    o.value = d.deviceId;
+    o.textContent = d.label || '이름 없는 장치';
+    if (d.label && d.label === live.label) o.selected = true;
+    sel.appendChild(o);
+  }
+  sel.hidden = false;
+}
+$<HTMLSelectElement>('deviceSel').addEventListener('change', async (e) => {
+  try {
+    await live.startDevice((e.target as HTMLSelectElement).value);
+    sourceStarted();
+  } catch (err) {
+    sourceError(err);
+  }
+});
+
+document.querySelectorAll<HTMLButtonElement>('[data-src]').forEach((b) => b.addEventListener('click', () => startSource(b.dataset.src!)));
+$<HTMLInputElement>('filePick').addEventListener('change', (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0];
+  if (f) playFile(f);
+  (e.target as HTMLInputElement).value = '';
+});
+
+// file transport
+function fmt(s: number) {
+  if (!isFinite(s)) return '0:00';
+  const m = Math.floor(s / 60);
+  return `${m}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+}
+let seeking = false;
+function updateSeek() {
+  if (hasLocal()) {
+    const m = live.media!;
+    if (!seeking) $<HTMLInputElement>('seek').value = String(m.duration ? (m.currentTime / m.duration) * 1000 : 0);
+    $('time').textContent = `${fmt(m.currentTime)} / ${fmt(m.duration)}`;
+  } else if (np && live.kind === 'display' && np.duration > 0) {
+    $<HTMLInputElement>('seek').value = String((np.position / np.duration) * 1000);
+    $('time').textContent = `${fmt(np.position)} / ${fmt(np.duration)}`;
+    if (np.state === 'playing') np.position = Math.min(np.duration, np.position + 1 / 30);
+  }
+}
+$('seek').addEventListener('input', () => (seeking = true));
+$('seek').addEventListener('change', (e) => {
+  const m = live.media;
+  if (m && m.duration) m.currentTime = (+(e.target as HTMLInputElement).value / 1000) * m.duration;
+  seeking = false;
+});
+$<HTMLInputElement>('vol').addEventListener('input', (e) => {
+  S.volume = +(e.target as HTMLInputElement).value;
+  live.volume = S.volume;
+  save();
+});
+
+// drag & drop anywhere
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => {
+  if (!e.dataTransfer?.types.includes('Files')) return;
+  dragDepth++;
+  if ($('exportDlg').hidden) $('dropHint').hidden = false;
+});
+window.addEventListener('dragleave', () => {
+  if (--dragDepth <= 0) {
+    dragDepth = 0;
+    $('dropHint').hidden = true;
+  }
+});
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  $('dropHint').hidden = true;
+  if (!e.dataTransfer) return;
+  if (!$('exportDlg').hidden) {
+    const f = e.dataTransfer.files?.[0];
+    if (f) setExportFile(f);
+    return;
+  }
+  const added = await addDropped(e.dataTransfer);
+  if (added.length && (!hasLocal() || live.media?.paused)) playIndex(pl.tracks.indexOf(added[0]));
+});
+
+/** files or folders dropped from Finder / the desktop → playlist */
+async function addDropped(dt: DataTransfer): Promise<Track[]> {
+  if (native) {
+    const paths = Array.from(dt.files).map((f) => native!.pathForFile(f)).filter(Boolean);
+    const expanded = await native.expandPaths(paths);
+    return afterAdd(pl.addPaths(expanded));
+  }
+  const files: File[] = [];
+  const entries = Array.from(dt.items || []).map((it) => (it as any).webkitGetAsEntry?.()).filter(Boolean);
+  if (entries.length) {
+    const walk = async (en: any): Promise<void> => {
+      if (en.isFile) files.push(await new Promise<File>((res, rej) => en.file(res, rej)));
+      else if (en.isDirectory) {
+        const reader = en.createReader();
+        for (;;) {
+          const batch: any[] = await new Promise((res, rej) => reader.readEntries(res, rej));
+          if (!batch.length) break;
+          for (const b of batch) await walk(b);
+        }
+      }
+    };
+    for (const en of entries) await walk(en);
+  } else files.push(...Array.from(dt.files));
+  files.sort((a, b) => ((a as any).webkitRelativePath || a.name).localeCompare((b as any).webkitRelativePath || b.name));
+  return afterAdd(pl.addFiles(files.filter((f) => AUDIO_EXT.test(f.name))));
+}
+function afterAdd(added: Track[]) {
+  if (added.length) {
+    renderTracks();
+    syncTransport();
+    let pending = 0;
+    pl.tagAll(() => {
+      if (!pending) pending = window.setTimeout(() => { pending = 0; renderTracks(); updateTicker(); }, 250);
+    }).then(() => { renderTracks(); updateTicker(); });
+  }
+  return added;
+}
+
+// ================================================================ windows (Winamp-style, draggable)
+const WIN_BTN: Record<string, string> = { playlist: 'bPl', browser: 'bList', settings: 'bSettings', exportDlg: 'bExport' };
+function barRect() {
+  const r = $('bar').getBoundingClientRect();
+  const seek = $('seekRow');
+  if (seek.hidden) return r;
+  const s = seek.getBoundingClientRect();
+  return new DOMRect(r.left, Math.min(r.top, s.top), r.width, r.bottom - Math.min(r.top, s.top));
+}
+/** keep an open window where it is, only nudging it back on screen when its content grows */
+function keepOnScreen(el: HTMLElement) {
+  const r = el.getBoundingClientRect();
+  const top = Math.max(8, Math.min(innerHeight - r.height - 8, r.top));
+  if (Math.abs(top - r.top) > 0.5) el.style.top = `${Math.round(top)}px`;
+}
+function placeWin(el: HTMLElement) {
+  if (el.dataset.moved) return;
+  const bar = barRect();
+  const w = el.offsetWidth, h = el.offsetHeight;
+  const anchor = el.dataset.anchor;
+  let x: number, y: number;
+  if (anchor === 'center') {
+    x = (innerWidth - w) / 2;
+    y = (innerHeight - h) / 2;
+  } else {
+    x = anchor === 'above-right' ? bar.right - w : bar.left;
+    y = bar.top > innerHeight / 2 ? bar.top - h - 6 : bar.bottom + 6;
+  }
+  el.style.left = `${Math.round(Math.max(8, Math.min(innerWidth - w - 8, x)))}px`;
+  el.style.top = `${Math.round(Math.max(8, Math.min(innerHeight - h - 8, y)))}px`;
+}
+function syncWinButtons() {
+  for (const [id, btn] of Object.entries(WIN_BTN)) $(btn).setAttribute('aria-pressed', String(!$(id).hidden));
+}
+function openWin(id: string) {
+  const el = $(id);
+  el.style.visibility = 'hidden'; // measure + place before the first paint
+  el.hidden = false;
+  if (id === 'exportDlg') prepExport();
+  placeWin(el);
+  el.style.visibility = '';
+  syncWinButtons();
+  if (id === 'browser') {
+    renderList();
+    $('search').focus({ preventScroll: true });
+  }
+  if (id === 'playlist') {
+    renderTracks();
+    renderUpNext();
+  }
+  wake();
+}
+function closeWin(id: string) {
+  $(id).hidden = true;
+  syncWinButtons();
+}
+function toggleWin(id: string) {
+  $(id).hidden ? openWin(id) : closeWin(id);
+}
+document.querySelectorAll<HTMLButtonElement>('[data-close]').forEach((b) => b.addEventListener('click', () => closeWin(b.dataset.close!)));
+
+function makeDraggable(handle: HTMLElement, target: HTMLElement, onEnd?: () => void) {
+  handle.addEventListener('pointerdown', (e) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    const r = target.getBoundingClientRect();
+    const ox = e.clientX - r.left, oy = e.clientY - r.top;
+    handle.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      const x = Math.max(0, Math.min(innerWidth - r.width, ev.clientX - ox));
+      const y = Math.max(0, Math.min(innerHeight - r.height, ev.clientY - oy));
+      target.style.left = `${x}px`;
+      target.style.top = `${y}px`;
+      target.style.bottom = 'auto';
+      target.dataset.moved = '1';
+    };
+    const up = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      onEnd?.();
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+  });
+}
+document.querySelectorAll<HTMLElement>('.floating').forEach((w) => makeDraggable(w.querySelector('.titlebar')!, w));
+const barEl = $('bar');
+makeDraggable($('barGrip'), barEl, () => {
+  const r = barEl.getBoundingClientRect();
+  S.bar = { x: r.left / innerWidth, y: r.top / innerHeight };
+  save();
+});
+function placeBar() {
+  if (!S.bar || innerWidth <= 720) return;
+  const r = barEl.getBoundingClientRect();
+  barEl.style.left = `${Math.max(0, Math.min(innerWidth - r.width, S.bar.x * innerWidth))}px`;
+  barEl.style.top = `${Math.max(0, Math.min(innerHeight - r.height, S.bar.y * innerHeight))}px`;
+  barEl.style.bottom = 'auto';
+}
+
+// ================================================================ bar buttons
+$('bNext').addEventListener('click', () => director.next());
+$('bBack').addEventListener('click', () => director.back());
+$('bCut').addEventListener('click', () => director.hardCut());
+$('bLock').addEventListener('click', () => toggleLock());
+$('bFav').addEventListener('click', () => toggleFav());
+$('bBan').addEventListener('click', () => banCurrent());
+$('bList').addEventListener('click', () => toggleWin('browser'));
+$('bPl').addEventListener('click', () => toggleWin('playlist'));
+$('bSettings').addEventListener('click', () => toggleWin('settings'));
+$('bExport').addEventListener('click', () => toggleWin('exportDlg'));
+$('bFull').addEventListener('click', () => toggleFull());
+
+function toggleLock() {
+  S.mode = S.mode === 'locked' ? 'auto' : 'locked';
+  applySettings();
+  toast(S.mode === 'locked' ? 'LOCK: 지금 프리셋에 고정. 수동으로만 바뀝니다.' : 'AUTO: 음악에 맞춰 자동 전환합니다.', 2500);
+}
+function toggleFav() {
+  if (director.current < 0) return;
+  const on = lib.toggleFav(director.current);
+  $('bFav').setAttribute('aria-pressed', String(on));
+  renderList();
+}
+function banCurrent() {
+  if (director.current < 0) return;
+  const on = lib.toggleBan(director.current);
+  if (on) {
+    toast('이 프리셋은 자동 선택에서 빠집니다. PL 창의 HID에서 되돌릴 수 있어요.', 3500);
+    director.next();
+  }
+  renderList();
+}
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+}
+
+// ================================================================ preset list
+function renderList() {
+  if ($('browser').hidden) return;
+  const q = $<HTMLInputElement>('search').value.trim();
+  const favOnly = $<HTMLInputElement>('fFav').checked;
+  const banOnly = $<HTMLInputElement>('fBan').checked;
+  let items = q ? lib.search(q, 5000) : lib.info;
+  if (favOnly) items = items.filter((x) => lib.isFav(x.i));
+  if (banOnly) items = items.filter((x) => lib.isBanned(x.i));
+  else items = items.filter((x) => !x.broken || q);
+  const ol = $('plist');
+  const frag = document.createDocumentFragment();
+  const shown = items.slice(0, 800);
+  for (const inf of shown) {
+    const li = document.createElement('li');
+    li.tabIndex = 0;
+    li.dataset.i = String(inf.i);
+    if (inf.i === director.current) li.className = 'cur';
+    if (lib.isBanned(inf.i)) li.classList.add('banned');
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = `${inf.i + 1}. ${inf.name.replace(/^[_\s]+/, '')}`;
+    const mk = document.createElement('span');
+    mk.className = 'mk';
+    mk.textContent = lib.isFav(inf.i) ? '★' : '';
+    li.append(nm, mk);
+    frag.appendChild(li);
+  }
+  ol.innerHTML = '';
+  ol.appendChild(frag);
+  $('plCount').textContent = items.length > shown.length ? `${shown.length} / ${items.length} — 검색으로 좁혀 보세요` : `${items.length} presets`;
+}
+function markCurrentInList() {
+  document.querySelectorAll('#plist li.cur').forEach((x) => x.classList.remove('cur'));
+  document.querySelector(`#plist li[data-i="${director?.current}"]`)?.classList.add('cur');
+}
+$('plist').addEventListener('dblclick', (e) => {
+  const li = (e.target as HTMLElement).closest('li[data-i]') as HTMLElement | null;
+  if (li) director.select(+li.dataset.i!);
+});
+$('plist').addEventListener('click', (e) => {
+  // single click also plays (Winamp needed a double click; nobody misses that)
+  const li = (e.target as HTMLElement).closest('li[data-i]') as HTMLElement | null;
+  if (li) director.select(+li.dataset.i!);
+});
+$('plist').addEventListener('keydown', (e) => {
+  const li = (e.target as HTMLElement).closest('li[data-i]') as HTMLElement | null;
+  if (!li) return;
+  if (e.key === 'Enter') director.select(+li.dataset.i!);
+  else if (e.key === 'ArrowDown') (li.nextElementSibling as HTMLElement | null)?.focus();
+  else if (e.key === 'ArrowUp') (li.previousElementSibling as HTMLElement | null)?.focus();
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+});
+let searchT = 0;
+$('search').addEventListener('input', () => {
+  clearTimeout(searchT);
+  searchT = window.setTimeout(renderList, 120);
+});
+$('fFav').addEventListener('change', renderList);
+$('fBan').addEventListener('change', renderList);
+
+// ================================================================ playlist window
+const selected = new Set<string>();
+let anchorId = '';
+const tracksEl = $('tracks');
+function renderTracks() {
+  if ($('playlist').hidden) return;
+  const frag = document.createDocumentFragment();
+  pl.tracks.forEach((t, i) => {
+    const li = document.createElement('li');
+    li.dataset.id = t.id;
+    li.draggable = true;
+    if (i === pl.current) li.classList.add('cur');
+    if (selected.has(t.id)) li.classList.add('sel');
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = `${i + 1}. ${displayName(t)}`;
+    const du = document.createElement('span');
+    du.className = 'du';
+    du.textContent = fmtTime(t.duration);
+    li.append(nm, du);
+    frag.appendChild(li);
+  });
+  tracksEl.innerHTML = '';
+  tracksEl.appendChild(frag);
+  tracksEl.tabIndex = 0;
+  $('plyEmpty').hidden = pl.tracks.length > 0;
+  tracksEl.hidden = pl.tracks.length === 0;
+  const tot = pl.totalTime;
+  $('plyCount').textContent = pl.tracks.length ? `${pl.tracks.length} tracks${tot ? `  ${fmtTime(tot)}` : ''}` : '';
+  $('pShuf').setAttribute('aria-pressed', String(pl.shuffle));
+  $('pRep').setAttribute('aria-pressed', String(pl.repeat !== 'off'));
+  $('pRepText').textContent = pl.repeat === 'one' ? 'REP 1' : 'REP';
+  $('pLoad').hidden = !native;
+}
+pl.onChange = () => {
+  renderTracks();
+  syncTransport();
+};
+
+function rowId(e: Event) {
+  return ((e.target as HTMLElement).closest('li[data-id]') as HTMLElement | null)?.dataset.id;
+}
+tracksEl.addEventListener('click', (e) => {
+  const id = rowId(e);
+  if (!id) return;
+  const me = e as MouseEvent;
+  if (me.shiftKey && anchorId) {
+    const a = pl.tracks.findIndex((t) => t.id === anchorId);
+    const b = pl.tracks.findIndex((t) => t.id === id);
+    selected.clear();
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) selected.add(pl.tracks[i].id);
+  } else if (me.metaKey || me.ctrlKey) {
+    selected.has(id) ? selected.delete(id) : selected.add(id);
+    anchorId = id;
+  } else {
+    selected.clear();
+    selected.add(id);
+    anchorId = id;
+  }
+  renderTracks();
+});
+tracksEl.addEventListener('dblclick', (e) => {
+  const id = rowId(e);
+  if (id) playIndex(pl.tracks.findIndex((t) => t.id === id));
+});
+tracksEl.addEventListener('keydown', (e) => {
+  const idx = pl.tracks.findIndex((t) => t.id === anchorId);
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (selected.size) pl.remove(new Set(selected));
+    selected.clear();
+  } else if (e.key === 'Enter' && idx >= 0) playIndex(idx);
+  else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && pl.tracks.length) {
+    const n = Math.max(0, Math.min(pl.tracks.length - 1, (idx < 0 ? -1 : idx) + (e.key === 'ArrowDown' ? 1 : -1)));
+    selected.clear();
+    selected.add(pl.tracks[n].id);
+    anchorId = pl.tracks[n].id;
+    renderTracks();
+    tracksEl.children[n]?.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'a' && (e.metaKey || e.ctrlKey)) {
+    pl.tracks.forEach((t) => selected.add(t.id));
+    renderTracks();
+  } else return;
+  e.preventDefault();
+  e.stopPropagation();
+});
+// drag to reorder (internal) / drop files to add (external)
+let dragIds: string[] = [];
+tracksEl.addEventListener('dragstart', (e) => {
+  const id = rowId(e);
+  if (!id) return;
+  if (!selected.has(id)) {
+    selected.clear();
+    selected.add(id);
+  }
+  dragIds = pl.tracks.filter((t) => selected.has(t.id)).map((t) => t.id);
+  e.dataTransfer!.setData('text/x-pulsedrop', dragIds.join(','));
+  e.dataTransfer!.effectAllowed = 'move';
+});
+function dropIndex(e: DragEvent) {
+  const li = (e.target as HTMLElement).closest('li[data-id]') as HTMLElement | null;
+  tracksEl.querySelectorAll('.drop-before,.drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+  if (!li) return pl.tracks.length;
+  const r = li.getBoundingClientRect();
+  const after = e.clientY > r.top + r.height / 2;
+  li.classList.add(after ? 'drop-after' : 'drop-before');
+  const i = pl.tracks.findIndex((t) => t.id === li.dataset.id);
+  return after ? i + 1 : i;
+}
+const plyBody = $('plyBody');
+plyBody.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  if (dragIds.length) dropIndex(e);
+  else plyBody.classList.add('dragover');
+});
+plyBody.addEventListener('dragleave', () => plyBody.classList.remove('dragover'));
+plyBody.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  dragDepth = 0;
+  $('dropHint').hidden = true;
+  plyBody.classList.remove('dragover');
+  const to = dropIndex(e);
+  tracksEl.querySelectorAll('.drop-before,.drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+  if (dragIds.length) {
+    pl.move(dragIds, to);
+    dragIds = [];
+  } else if (e.dataTransfer) await addDropped(e.dataTransfer);
+});
+tracksEl.addEventListener('dragend', () => (dragIds = []));
+
+$('pAdd').addEventListener('click', async () => {
+  if (native) afterAdd(pl.addPaths(await native.pickAudio()));
+  else $<HTMLInputElement>('addPick').click();
+});
+$('pAddDir').addEventListener('click', async () => {
+  if (native) afterAdd(pl.addPaths(await native.pickAudio()));
+  else $<HTMLInputElement>('addDirPick').click();
+});
+for (const id of ['addPick', 'addDirPick']) {
+  $<HTMLInputElement>(id).addEventListener('change', (e) => {
+    const inp = e.target as HTMLInputElement;
+    const files = Array.from(inp.files || []).filter((f) => AUDIO_EXT.test(f.name));
+    files.sort((a, b) => ((a as any).webkitRelativePath || a.name).localeCompare((b as any).webkitRelativePath || b.name));
+    afterAdd(pl.addFiles(files));
+    inp.value = '';
+  });
+}
+$('pRem').addEventListener('click', () => {
+  if (selected.size) pl.remove(new Set(selected));
+  selected.clear();
+});
+const SORTS = ['title', 'artist', 'path'] as const;
+let sortI = 0;
+$('pSort').addEventListener('click', () => {
+  const k = SORTS[sortI++ % SORTS.length];
+  pl.sortBy(k);
+  toast(`정렬: ${k === 'title' ? '제목' : k === 'artist' ? '아티스트' : '파일 경로'}`, 1500);
+});
+$('pSave').addEventListener('click', async () => {
+  const text = pl.toM3U();
+  if (native) {
+    const p = await native.saveText('Pulsedrop.m3u', text);
+    if (p) toast(`저장했어요: ${p}`, 3000);
+  } else {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'audio/x-mpegurl' }));
+    a.download = 'Pulsedrop.m3u';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+});
+$('pLoad').addEventListener('click', async () => {
+  if (!native) return;
+  const r = await native.openText();
+  if (r) afterAdd(pl.addPaths(await native.expandPaths(Playlist.parseM3U(r.text, r.path))));
+});
+$('pShuf').addEventListener('click', () => pl.setShuffle(!pl.shuffle));
+$('pRep').addEventListener('click', () => pl.setRepeat(pl.repeat === 'off' ? 'all' : pl.repeat === 'all' ? 'one' : 'off'));
+
+// ================================================================ options window
+function bindSeg(selector: string, get: () => string, set: (v: string) => void) {
+  const seg = document.querySelector<HTMLElement>(selector)!;
+  const sync = () => seg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === get())));
+  seg.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b?.dataset.v) return;
+    set(b.dataset.v);
+    sync();
+    applySettings();
+  });
+  sync();
+  return sync;
+}
+const segSyncs = [
+  bindSeg('[data-setting="mode"]', () => S.mode, (v) => (S.mode = v as DirectorMode)),
+  bindSeg('[data-setting="style"]', () => S.style, (v) => (S.style = v as TransitionStyle)),
+  bindSeg('[data-setting="levels"]', () => S.levels, (v) => (S.levels = v as LevelsMode)),
+  bindSeg('[data-setting="quality"]', () => S.quality, (v) => {
+    S.quality = v as Quality;
+    if (v === 'auto') scale = dpr > 1 ? 0.75 : 1;
+  }),
+];
+function bindRange(id: string, get: () => number, set: (v: number) => void, out?: string, f?: (v: number) => string) {
+  const el = $<HTMLInputElement>(id);
+  el.value = String(get());
+  const show = () => out && ($(out).textContent = f ? f(get()) : String(get()));
+  show();
+  el.addEventListener('input', () => {
+    set(+el.value);
+    show();
+    applySettings();
+  });
+}
+bindRange('pace', () => S.pace, (v) => (S.pace = v));
+bindRange('boost', () => S.boost, (v) => (S.boost = v), 'boostOut', (v) => `${Math.round(v * 100)}%`);
+bindRange('sync', () => S.syncMs, (v) => (S.syncMs = v), 'syncOut', (v) => `${v > 0 ? '+' : ''}${v}ms`);
+function bindCheck(id: string, get: () => boolean, set: (v: boolean) => void) {
+  const el = $<HTMLInputElement>(id);
+  el.checked = get();
+  el.addEventListener('change', () => {
+    set(el.checked);
+    applySettings();
+  });
+}
+bindCheck('favOnly', () => S.favoritesOnly, (v) => (S.favoritesOnly = v));
+bindCheck('hardCuts', () => S.hardCuts, (v) => (S.hardCuts = v));
+bindCheck('showName', () => S.showName, (v) => (S.showName = v));
+bindCheck('showFps', () => S.showFps, (v) => (S.showFps = v));
+
+function applySettings() {
+  if (director) Object.assign(director.settings, { mode: S.mode, style: S.style, pace: S.pace, favoritesOnly: S.favoritesOnly, hardCuts: S.hardCuts });
+  if (engine) {
+    engine.fx.boost = S.boost;
+    applySize();
+  }
+  const locked = S.mode === 'locked';
+  $('bLock').setAttribute('aria-pressed', String(!locked));
+  $('bLock').querySelector('span')!.textContent = locked ? 'LOCK' : 'AUTO';
+  segSyncs.forEach((f) => f());
+  $<HTMLInputElement>('boost').value = String(S.boost);
+  $('boostOut').textContent = `${Math.round(S.boost * 100)}%`;
+  $<HTMLInputElement>('showName').checked = S.showName;
+  $<HTMLInputElement>('showFps').checked = S.showFps;
+  save();
+}
+
+// ================================================================ export window
+let exFile: File | null = null;
+let exAbort: AbortController | null = null;
+let exUrl = '';
+function prepExport() {
+  if (exporting) return;
+  $('exForm').hidden = false;
+  $('exRun').hidden = true;
+  $('exDone').hidden = true;
+  if (!exFile && lastFile) setExportFile(lastFile);
+  $('exDiskRow').hidden = !(window as any).showSaveFilePicker;
+}
+function setExportFile(f: File) {
+  exFile = f;
+  $('exFileName').textContent = f.name;
+  $<HTMLButtonElement>('exGo').disabled = false;
+}
+$('exFile').addEventListener('change', (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0];
+  if (f) setExportFile(f);
+});
+const exDrop = $('exDrop');
+exDrop.addEventListener('dragover', () => exDrop.classList.add('over'));
+exDrop.addEventListener('dragleave', () => exDrop.classList.remove('over'));
+exDrop.addEventListener('drop', () => exDrop.classList.remove('over'));
+for (const k of ['aspect', 'res', 'fps', 'quality'] as const) bindSeg(`[data-ex="${k}"]`, () => S.ex[k], (v) => (S.ex[k] = v));
+bindCheck('exTitleAnim', () => S.ex.title, (v) => (S.ex.title = v));
+bindCheck('exDisk', () => S.ex.disk, (v) => (S.ex.disk = v));
+
+function exportSize() {
+  const short = +S.ex.res;
+  const [a, b] = S.ex.aspect.split(':').map(Number);
+  let w: number, h: number;
+  if (a >= b) {
+    h = short;
+    w = Math.round((short * a) / b);
+  } else {
+    w = short;
+    h = Math.round((short * b) / a);
+  }
+  return { width: w & ~1, height: h & ~1 };
+}
+
+const PHASES: Record<string, string> = { decode: '오디오 읽는 중', analyze: '박자와 곡 구조 분석 중', render: '렌더링 중', finalize: '파일 마무리 중', done: '완료' };
+$('exGo').addEventListener('click', async () => {
+  if (!exFile) return;
+  const { width, height } = exportSize();
+  const o: ExportOptions = {
+    width, height, fps: +S.ex.fps, quality: S.ex.quality as any, style: S.style, pace: S.pace, boost: S.boost,
+    levels: S.levels, hardCuts: S.hardCuts, favoritesOnly: S.favoritesOnly, songTitle: S.ex.title,
+    seed: Math.floor(Math.random() * 1e9), saveToDisk: S.ex.disk,
+  };
+  $('exForm').hidden = true;
+  $('exRun').hidden = false;
+  keepOnScreen($('exportDlg'));
+  exAbort = new AbortController();
+  const wasPlaying = live.media && !live.media.paused;
+  live.media?.pause();
+  exporting = true;
+  try {
+    const res = await exportVideo(exFile, lib, o, (p) => {
+      $('exPhase').textContent = PHASES[p.phase] ?? p.phase;
+      const overall = p.phase === 'decode' ? 0.01 : p.phase === 'analyze' ? 0.01 + 0.04 * p.p : p.phase === 'render' ? 0.05 + 0.93 * p.p : 0.99;
+      $('exBar').style.width = `${(overall * 100).toFixed(1)}%`;
+      if (p.phase === 'render' && p.frames) {
+        const eta = p.eta !== undefined ? `  남은 시간 ${fmt(p.eta)}` : '';
+        $('exDetail').textContent = `${p.frame} / ${p.frames} frames${eta}\n${p.preset ?? ''}`;
+      } else $('exDetail').textContent = '';
+    }, exAbort.signal);
+    $('exRun').hidden = true;
+    $('exDone').hidden = false;
+    const cuts = res.plan.filter((e) => e.reason === 'drop').length;
+    $('exSummary').textContent =
+      `${Math.round(res.analysis.bpm)} BPM, 섹션 ${res.analysis.sections.length}개, 장면 ${res.plan.length}개 (하드컷 ${cuts}번). ${width}×${height} ${o.fps}fps, ${res.codec} + ${res.audioCodec}.` +
+      (res.savedTo ? ` ${res.savedTo}에 저장했어요.` : '');
+    const vid = $<HTMLVideoElement>('exVideo');
+    const a = $<HTMLAnchorElement>('exDownload');
+    if (res.blob) {
+      if (exUrl) URL.revokeObjectURL(exUrl);
+      exUrl = URL.createObjectURL(res.blob);
+      vid.style.aspectRatio = `${width} / ${height}`; // no layout jump when metadata arrives
+      vid.src = exUrl;
+      vid.hidden = false;
+      a.href = exUrl;
+      a.download = `${exFile.name.replace(/\.[^.]+$/, '')} (Pulsedrop).${res.blob.type.includes('mp4') ? 'mp4' : 'webm'}`;
+      a.hidden = false;
+    } else {
+      vid.hidden = true;
+      a.hidden = true;
+    }
+    vid.onloadedmetadata = () => keepOnScreen($('exportDlg'));
+    keepOnScreen($('exportDlg'));
+  } catch (e: any) {
+    $('exRun').hidden = true;
+    $('exForm').hidden = false;
+    keepOnScreen($('exportDlg'));
+    if (e?.name !== 'AbortError') toast(`영상 만들기에 실패했어요: ${e?.message || e}`, 9000);
+  } finally {
+    exporting = false;
+    last = performance.now();
+    if (wasPlaying) live.media?.play();
+  }
+});
+$('exCancel').addEventListener('click', () => exAbort?.abort());
+$('exAgain').addEventListener('click', () => {
+  exFile = null;
+  $('exFileName').textContent = '음악 파일을 고르거나 여기에 끌어다 놓으세요';
+  $<HTMLButtonElement>('exGo').disabled = true;
+  prepExport();
+  keepOnScreen($('exportDlg'));
+});
+
+// ================================================================ idle / keyboard
+let idleT = 0;
+function anyWindowOpen() {
+  return ['start', 'playlist', 'browser', 'settings', 'exportDlg', 'help'].some((id) => !$(id).hidden);
+}
+function wake() {
+  document.body.classList.remove('idle', 'hide-cursor');
+  clearTimeout(idleT);
+  idleT = window.setTimeout(() => {
+    if (!anyWindowOpen()) document.body.classList.add('idle', 'hide-cursor');
+  }, 2600);
+}
+window.addEventListener('mousemove', wake);
+window.addEventListener('pointerdown', wake);
+
+window.addEventListener('keydown', (e) => {
+  const t = e.target as HTMLInputElement;
+  if (t.tagName === 'INPUT' && t.type !== 'range' && t.type !== 'checkbox') {
+    if (e.key === 'Escape') t.blur();
+    return;
+  }
+  if (t.tagName === 'SELECT') return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key;
+  let handled = true;
+  if (k === ' ') director.next();
+  else if (k === 'h' || k === 'H') director.hardCut();
+  else if (k === 'Backspace') director.back();
+  else if (k === 'k' || k === 'K' || k === 'ScrollLock') toggleLock();
+  else if (k === 'r' || k === 'R') {
+    S.mode = S.mode === 'shuffle' ? 'auto' : 'shuffle';
+    applySettings();
+    toast(S.mode === 'shuffle' ? 'SHUFFLE: 무작위로 고릅니다.' : 'AUTO: 음악에 맞춰 고릅니다.', 2000);
+  } else if (k === 'l' || k === 'L') toggleWin('browser');
+  else if (k === 's' || k === 'S') toggleWin('settings');
+  else if (k === 'e' || k === 'E') toggleWin('exportDlg');
+  else if (k === '+' || k === '=') toggleFav();
+  else if (k === '-' || k === '_') banCurrent();
+  else if (k === 'z' || k === 'Z') transport('prev');
+  else if (k === 'x' || k === 'X') transport('play');
+  else if (k === 'c' || k === 'C') transport('pause');
+  else if (k === 'v' || k === 'V') transport('stop');
+  else if (k === 'b' || k === 'B') transport('next');
+  else if (k === 'p' || k === 'P') toggleWin('playlist');
+  else if (k === '[' || k === ']') {
+    S.boost = Math.max(0, Math.min(1, Math.round((S.boost + (k === ']' ? 0.1 : -0.1)) * 10) / 10));
+    applySettings();
+    toast(`BEAT BOOST ${Math.round(S.boost * 100)}%${S.boost === 0 ? ' (원본 Milkdrop)' : ''}`, 1600);
+  } else if (k === 't' || k === 'T') engine.songTitle(live.label || 'Pulsedrop');
+  else if (k === 'F4') {
+    S.showName = !S.showName;
+    applySettings();
+  } else if (k === 'F5') {
+    S.showFps = !S.showFps;
+    applySettings();
+  } else if (k === 'f' || k === 'F') toggleFull();
+  else if (k === 'u' || k === 'U') document.body.classList.toggle('bare');
+  else if (k === 'F1' || k === '?') toggleWin('help');
+  else if (k === 'Escape') {
+    for (const id of ['help', 'exportDlg', 'browser', 'playlist', 'settings', 'start']) {
+      if (!$(id).hidden && !(id === 'exportDlg' && exporting)) {
+        closeWin(id);
+        if (id === 'start') document.body.classList.remove('starting');
+        break;
+      }
+    }
+  } else handled = false;
+  if (handled) {
+    e.preventDefault();
+    wake();
+  }
+});
+
+window.addEventListener('resize', () => {
+  if (engine) applySize();
+  placeBar();
+  document.querySelectorAll<HTMLElement>('.floating').forEach((w) => !w.hidden && placeWin(w));
+});
+
+// ================================================================ boot
+(async function boot() {
+  const gl2 = document.createElement('canvas').getContext('webgl2');
+  if (!gl2) {
+    toast('WebGL2를 쓸 수 없는 브라우저예요. 최신 Chrome, Edge, Safari에서 열어 주세요.', 60000);
+    return;
+  }
+  document.body.classList.add('starting');
+  if (isMacApp) {
+    document.body.classList.add('mac-app');
+    $('dragStrip').hidden = false;
+    const first = document.querySelector('.sources [data-src="display"]')!;
+    first.querySelector('.pl-t')!.textContent = '이 Mac에서 나오는 소리';
+    first.querySelector('.pl-n')!.textContent = '공유 창 없이 바로 연결 (macOS 14.2 이상). 처음 한 번 ‘시스템 오디오 녹음’ 권한을 허용하세요. Apple Music, Spotify 곡 제목도 표시합니다.';
+    document.querySelector('#srcSeg [data-src="display"]')!.textContent = '이 Mac';
+  }
+  placeBar();
+  renderTracks();
+  syncTransport();
+  live.volume = S.volume;
+  await document.fonts.ready;
+  await lib.load();
+  $('presetCount').textContent = lib.info.filter((x) => !x.broken).length.toLocaleString();
+  engine = new Engine(canvas, { width: 640, height: 360 });
+  engine.loadImages(lib.images);
+  engine.touch = touch.s;
+  director = new Director(lib, engine);
+  const switchLog: { t: number; reason: string; name: string }[] = [];
+  director.onChange = (_i, inf, reason) => {
+    showPreset(inf);
+    switchLog.push({ t: +(live.analyzer?.time ?? 0).toFixed(2), reason, name: inf.name });
+    if (switchLog.length > 200) switchLog.shift();
+  };
+  let lastErr = 0;
+  engine.onError = (e) => {
+    const now = performance.now();
+    if (now - lastErr < 500) return; // one swap per failing preset
+    lastErr = now;
+    console.warn('preset runtime error → skipping', lib.info[director.current]?.name, e);
+    director.presetFailed();
+  };
+  applySettings();
+  applySize();
+  placeWin($('start'));
+  await director.start(idle);
+  requestAnimationFrame(loop);
+  (window as any).__pulsedrop = { lib, engine, director, live, S, switchLog, eventLog }; // handy in devtools
+})();
