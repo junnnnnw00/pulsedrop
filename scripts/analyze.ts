@@ -18,8 +18,9 @@ export async function report(file: string, live: boolean, json: boolean) {
   const sr = 44100;
   const x = decode(file, sr);
   const an = await analyzeTrack(x, sr);
+  if (an.tempos.length > 1) console.log('tempo map: ' + an.tempos.map((x) => `${Math.floor(x.t0 / 60)}:${String(Math.floor(x.t0 % 60)).padStart(2, '0')} ${x.bpm.toFixed(0)}`).join(' | '));
   if (json) {
-    console.log(JSON.stringify({ file, bpm: an.bpm, meter: an.meter, meterConfidence: an.meterConfidence, offbeat: an.offbeat, bars: Array.from(an.bars), beats: Array.from(an.beats), pulses: Array.from(an.pulses), sections: an.sections }));
+  console.log(JSON.stringify({ file, bpm: an.bpm, meter: an.meter, meterConfidence: an.meterConfidence, offbeat: an.offbeat, bars: Array.from(an.bars), beats: Array.from(an.beats), pulses: Array.from(an.pulses), sections: an.sections }));
     return an;
   }
   console.log(`\n${basename(file)}  ${mmss(an.duration)}  ${an.bpm.toFixed(1)} BPM  meter ${an.meter} (conf ${an.meterConfidence.toFixed(2)})  ${an.bars.length} bars`);

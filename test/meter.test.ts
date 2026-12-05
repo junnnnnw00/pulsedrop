@@ -57,7 +57,20 @@ async function changeCase() {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${'4/4 → 7/8 → 4/4'.padEnd(26)} sections ${an.sections.map((x) => `${x.t0.toFixed(0)}s ${x.label} ${x.meter}`).join(' | ')} (true changes at ${s.bounds.slice(1).map((b) => b.toFixed(0)).join('s, ')}s)`);
 }
 
+async function tempoCase() {
+  const s = synthForm([{ bars: 16, groups: [1, 1, 1, 1], unitBpm: 120 }, { bars: 20, groups: [1, 1, 1, 1], unitBpm: 156 }, { bars: 14, groups: [1, 1, 1, 1], unitBpm: 96 }]);
+  const an = await analyzeTrack(s.x, s.sr);
+  const beatOk = hit(Array.from(an.beats).filter((t) => t > 4), s.beats, 0.07);
+  const map = an.tempos.map((x) => `${x.t0.toFixed(0)}s ${x.bpm.toFixed(0)}`).join(' | ');
+  const want = [120, 156, 96];
+  const ok = an.tempos.length === 3 && an.tempos.every((x, i) => Math.abs(x.bpm / want[i] - 1) < 0.03) && beatOk > 0.85;
+  if (!ok) fails++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${'tempo 120 → 156 → 96'.padEnd(26)} map ${map} (true changes at ${s.bounds.slice(1).map((b) => b.toFixed(0)).join('s, ')}s) beats ${(beatOk * 100).toFixed(0)}%`);
+}
+
 (async () => {
+  console.log('--- tempo changes ---');
+  await tempoCase();
   console.log('--- meter ---');
   await meterCase('4/4 @120', [1, 1, 1, 1], 120, ['4/4'], 4);
   await meterCase('4/4 @90', [1, 1, 1, 1], 90, ['4/4'], 4);

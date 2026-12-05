@@ -1,6 +1,6 @@
 import {
   Output, Mp4OutputFormat, MovOutputFormat, WebMOutputFormat, BufferTarget, StreamTarget, CanvasSource, AudioBufferSource,
-  canEncodeAudio, canEncodeVideo, QUALITY_HIGH, QUALITY_VERY_HIGH,
+  canEncodeAudio, canEncodeVideo, 
 } from 'mediabunny';
 import { t } from '../i18n';
 import { nn } from '../audio/nn';
@@ -8,6 +8,8 @@ import { analyzeTrack, type TrackAnalysis } from '../audio/offline';
 import { MusicAnalyzer, type LevelsMode } from '../audio/music';
 import { Engine, type Prepared } from '../engine/engine';
 import { pickPreset, type TransitionStyle } from '../director/director';
+import { planTimeline, type PlanEntry } from './plan';
+export { planTimeline, type PlanEntry };
 import type { Library } from '../director/library';
 
 export interface ExportOptions {
@@ -26,13 +28,6 @@ export interface ExportOptions {
   saveToDisk: boolean; // stream to a file via the File System Access API when available
 }
 
-export interface PlanEntry {
-  t: number; // when the blend starts
-  idx: number;
-  blend: number;
-  reason: string;
-}
-
 export interface ExportProgress {
   phase: 'decode' | 'analyze' | 'render' | 'finalize' | 'done';
   p: number; // 0..1 within phase
@@ -40,90 +35,6 @@ export interface ExportProgress {
   frames?: number;
   eta?: number; // seconds
   preset?: string;
-}
-
-function mulberry32(a: number) {
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Song-level director: one look per section, phrase changes inside long sections, hard cuts on drops. */
-export function planTimeline(an: TrackAnalysis, lib: Library, o: Pick<ExportOptions, 'style' | 'pace' | 'hardCuts' | 'favoritesOnly' | 'seed'>): PlanEntry[] {
-  const rnd = mulberry32(o.seed);
-  const beat = an.bpm > 0 ? 60 / an.bpm : 0.5;
-  const downbeats: number[] = [];
-  for (const t of an.bars) downbeats.push(t);
-  const chosen: number[] = [];
-  const plan: PlanEntry[] = [];
-  const blendBeats = (energy: number) => {
-    if (o.style === 'classic') return 2.7 / beat;
-    if (o.style === 'punchy') return energy > 0.6 ? 1 : energy > 0.35 ? 2 : 4;
-    return energy > 0.7 ? 4 : energy > 0.4 ? 8 : 16;
-  };
-  const choose = (energy: number, brightness: number) => {
-    const idx = pickPreset(lib, { energy, brightness, percussive: an.bpm > 0 ? 0.35 + 0.55 * energy : 0.15 }, {
-      recent: chosen.slice(-60),
-      random: rnd,
-      favoritesOnly: o.favoritesOnly,
-      temperature: 1.1,
-    });
-    chosen.push(idx);
-    return idx;
-  };
-
-  // scenes belong to sections: when the chorus comes back, so does what it looked like
-  const scenes = new Map<string, number[]>();
-  an.sections.forEach((s, si) => {
-    const mine = scenes.get(s.label) ?? [];
-    scenes.set(s.label, mine);
-    let slot = 0;
-    const sceneFor = () => {
-      if (slot < mine.length) {
-        chosen.push(mine[slot]);
-        return mine[slot++];
-      }
-      const idx = choose(s.energy, s.brightness);
-      mine.push(idx);
-      slot++;
-      return idx;
-    };
-    // section boundary
-    if (si === 0) {
-      plan.push({ t: 0, idx: sceneFor(), blend: 0, reason: 'start' });
-    } else {
-      // a jump in energy gets a cut; a chorus needs less of a jump than anything else
-      const drop = o.hardCuts && s.jump > (s.role === 'chorus' ? 0.18 : 0.28);
-      const blend = drop ? (o.style === 'smooth' ? 0.25 : 0.15) : Math.min(10, blendBeats(s.energy) * beat);
-      // centre smooth blends on the bar line so the new scene "arrives" on the downbeat
-      plan.push({ t: Math.max(0, s.t0 - (drop ? 0 : blend * 0.5)), idx: sceneFor(), blend, reason: drop ? 'drop' : s.jump < -0.28 ? 'break' : s.repeat > 0 ? 'return' : 'section' });
-    }
-    // phrase changes inside long sections
-    const phraseBars = Math.max(4, Math.round((s.energy > 0.55 ? 8 : 16) / o.pace));
-    const bars = downbeats.filter((d) => d > s.t0 + 0.5 && d < s.t1 - 8);
-    for (let b = phraseBars; b < bars.length; b += phraseBars) {
-      const blend = Math.min(10, blendBeats(s.energy) * beat);
-      plan.push({ t: Math.max(0, bars[b] - blend * 0.5), idx: sceneFor(), blend, reason: 'phrase' });
-    }
-  });
-  // no beat grid (ambient / speech): change every ~30 s with long blends
-  if (an.beats.length < 8) {
-    for (let t = 30 / o.pace; t < an.duration - 10; t += 30 / o.pace) plan.push({ t, idx: choose(0.3, 0.5), blend: 6, reason: 'time' });
-  }
-  plan.sort((a, b) => a.t - b.t);
-  // drop overlaps: a blend must finish before the next one starts
-  const out: PlanEntry[] = [];
-  for (const e of plan) {
-    const prev = out[out.length - 1];
-    if (prev && e.t < prev.t + prev.blend + 2 && e.reason === 'phrase') continue;
-    if (prev && prev.idx === e.idx) continue;
-    out.push(e);
-  }
-  return out;
 }
 
 export async function pickVideoCodec(width: number, height: number) {
@@ -210,7 +121,10 @@ export async function exportVideo(
   const canvas = document.createElement('canvas');
   canvas.width = o.width;
   canvas.height = o.height;
-  const engine = new Engine(canvas, { width: o.width, height: o.height, fixedFps: o.fps, meshWidth: 64, meshHeight: 48 });
+  // a finer warp mesh than the live view, laid along the long side of the frame (a 64×48 mesh on a portrait frame
+  // leaves cells 40 px tall, which shows as stair steps)
+  const long = 96, short = Math.max(36, 2 * Math.round((long * Math.min(o.width, o.height)) / Math.max(o.width, o.height) / 2));
+  const engine = new Engine(canvas, { width: o.width, height: o.height, fixedFps: o.fps, meshWidth: o.width >= o.height ? long : short, meshHeight: o.width >= o.height ? short : long });
   engine.loadImages(lib.images);
   engine.fx.boost = o.boost;
 
@@ -224,7 +138,10 @@ export async function exportVideo(
   });
   const video = new CanvasSource(canvas, {
     codec: vcodec,
-    bitrate: o.quality === 'very-high' ? QUALITY_VERY_HIGH : QUALITY_HIGH,
+    // Milkdrop pictures are close to noise for an encoder: the usual streaming bitrates smear them.
+    // 24 / 40 Mbit/s at 1080p60, scaled gently with frame size and rate.
+    bitrate: Math.round((o.quality === 'very-high' ? 40e6 : 24e6) * Math.pow((o.width * o.height) / (1920 * 1080), 0.75) * Math.sqrt(o.fps / 60)),
+    bitrateMode: 'variable',
     keyFrameInterval: 2,
     latencyMode: 'quality',
   } as any);

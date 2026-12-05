@@ -25,6 +25,8 @@ export interface Section {
 }
 
 export interface TrackAnalysis {
+  /** where the tempo changes: one entry for most songs */
+  tempos: { t0: number; bpm: number }[];
   duration: number;
   bpm: number;
   /** the pulse the tracker tapped along to */
@@ -147,6 +149,98 @@ export async function analyzeTrack(
   }
   let P = 60 / bpm / hopSec; // period in hops
 
+  // ---------- tempo map: songs change tempo ----------
+  // The likeliest path through the windowed tempo estimates, where staying costs nothing, a real change of tempo
+  // has to pay for itself over several windows, and a jump to double/half/1.5× (the same music counted at another
+  // level) pays more. One run for most songs; several for music that actually changes.
+  const Pt = new Float32Array(n).fill(P); // period at each hop
+  const tempoRuns: { t0: number; bpm: number; h0: number; h1: number }[] = [{ t0: 0, bpm, h0: 0, h1: n }];
+  {
+    const step = Math.round(3 / hopSec);
+    const wins: { c: number; e: ReturnType<typeof estimateTempo> }[] = [];
+    for (let s0 = 0; s0 + win <= n; s0 += step) wins.push({ c: s0 + win / 2, e: estimateTempo(odfT, win, s0, hopSec) });
+    const cand: number[] = [];
+    for (let b = 58; b <= 205; b *= 1.015) cand.push(b);
+    const K = cand.length, W = wins.length;
+    if (W >= 6) {
+      const level = (r: number) => [2, 0.5, 1.5, 2 / 3, 3, 1 / 3, 4 / 3, 0.75].some((q) => Math.abs(r / q - 1) < 0.05);
+      const trans = new Float32Array(K * K);
+      for (let a = 0; a < K; a++) for (let b = 0; b < K; b++) {
+        const d = Math.abs(b - a);
+        trans[a * K + b] = d === 0 ? 0 : d <= 2 ? 0.08 * d : level(cand[b] / cand[a]) ? 3 : 1.6;
+      }
+      let cost = new Float32Array(K), next = new Float32Array(K);
+      const from = new Int16Array(W * K);
+      const emit = (w: number, k: number) => {
+        const e = wins[w].e;
+        if (!(e.best > 0) || e.confidence < 0.05) return 0; // nothing to say here: stay
+        return e.scoreAt(cand[k]) / e.best + (Math.abs(cand[k] / bpm - 1) < 0.03 ? 0.12 : 0);
+      };
+      for (let k = 0; k < K; k++) cost[k] = emit(0, k);
+      for (let w = 1; w < W; w++) {
+        for (let b = 0; b < K; b++) {
+          let best = -Infinity, arg = 0;
+          for (let a = 0; a < K; a++) {
+            const v = cost[a] - trans[a * K + b];
+            if (v > best) {
+              best = v;
+              arg = a;
+            }
+          }
+          next[b] = best + emit(w, b);
+          from[w * K + b] = arg;
+        }
+        [cost, next] = [next, cost];
+      }
+      let k = 0;
+      for (let b = 1; b < K; b++) if (cost[b] > cost[k]) k = b;
+      const path = new Int16Array(W);
+      for (let w = W - 1; w >= 0; w--) {
+        path[w] = k;
+        k = from[w * K + k];
+      }
+      // runs of (nearly) one tempo; the tempo of a run is the median of what its windows measured
+      const runs: { a: number; b: number; bpm: number }[] = [];
+      for (let w = 0; w < W; ) {
+        let e = w + 1;
+        while (e < W && Math.abs(path[e] - path[e - 1]) <= 2) e++;
+        const c = cand[path[(w + e) >> 1]];
+        const near = wins.slice(w, e).map((x) => x.e.bpm).filter((b) => Math.abs(b / c - 1) < 0.05).sort((x, y) => x - y);
+        runs.push({ a: w, b: e, bpm: near.length ? near[near.length >> 1] : c });
+        w = e;
+      }
+      // a tempo needs a dozen seconds to be one: shorter runs join the longer neighbour
+      for (let i = 0; i < runs.length && runs.length > 1; ) {
+        if (runs[i].b - runs[i].a >= 4) {
+          i++;
+          continue;
+        }
+        const L = runs[i - 1], R = runs[i + 1];
+        if (L && (!R || L.b - L.a >= R.b - R.a)) L.b = runs[i].b;
+        else R.a = runs[i].a;
+        runs.splice(i, 1);
+        i = 0;
+      }
+      for (let i = 1; i < runs.length; ) {
+        if (Math.abs(runs[i].bpm / runs[i - 1].bpm - 1) < 0.03) {
+          runs[i - 1].b = runs[i].b;
+          runs.splice(i, 1);
+        } else i++;
+      }
+      if (runs.length > 1) {
+        tempoRuns.length = 0;
+        for (const r of runs) {
+          // the dominant tempo keeps the value the whole-track estimate gave it
+          if (Math.abs(r.bpm / bpm - 1) < 0.03) r.bpm = bpm;
+          const h0 = r.a === 0 ? 0 : Math.round((wins[r.a - 1].c + wins[r.a].c) / 2);
+          const h1 = r.b === W ? n : Math.round((wins[r.b - 1].c + wins[r.b].c) / 2);
+          Pt.fill(60 / r.bpm / hopSec, h0, h1);
+          tempoRuns.push({ t0: h0 * hopSec, bpm: r.bpm, h0, h1 });
+        }
+      }
+    }
+  }
+
   // ---------- DP beat tracking ----------
   let sd = 0;
   for (let i = 0; i < n; i++) sd += odfT[i] * odfT[i];
@@ -167,12 +261,12 @@ export async function analyzeTrack(
   const tight = 100;
   const C = new Float32Array(n);
   const back = new Int32Array(n).fill(-1);
-  const lo = Math.round(P / 2), hi = Math.round(2 * P);
   for (let t = 0; t < n; t++) {
     let best = -Infinity, arg = -1;
+    const Pl = Pt[t], lo = Math.round(Pl / 2), hi = Math.round(2 * Pl);
     for (let tau = t - hi; tau <= t - lo; tau++) {
       if (tau < 0) continue;
-      const l = Math.log((t - tau) / P);
+      const l = Math.log((t - tau) / Pl);
       const s = C[tau] - tight * l * l;
       if (s > best) {
         best = s;
@@ -238,23 +332,38 @@ export async function analyzeTrack(
   // the rate (a 150 BPM waltz or 136 BPM drum'n'bass tracked at half speed). Tap at the faster level.
   let offbeat = 0;
   {
-    let on = 0, off = 0;
-    for (let i = 0; i + 1 < nSlots; i += 2) {
-      on += slots.onset[i];
-      off += slots.onset[i + 1];
+    // decided for each stretch of tempo on its own
+    const dblRun: boolean[] = [];
+    for (const r of tempoRuns) {
+      let on = 0, off = 0, cnt = 0;
+      for (let i = 0; i + 1 < nSlots; i += 2) {
+        if (slotHop[i] < r.h0 || slotHop[i] >= r.h1) continue;
+        on += slots.onset[i];
+        off += slots.onset[i + 1];
+        cnt++;
+      }
+      const ratio = on > 0 ? off / on : 0;
+      // the slower the pulse, the less it takes
+      const need = 0.3 + (DOUBLE_RATIO - 0.3) * Math.max(0, Math.min(1, (r.bpm - 68) / 10));
+      dblRun.push(r.bpm < DOUBLE_BELOW && ratio > need && cnt > 8);
+      if (r.bpm === bpm || tempoRuns.length === 1) offbeat = ratio;
     }
-    offbeat = on > 0 ? off / on : 0;
-    // the slower the pulse, the less it takes
-    const need = 0.3 + (DOUBLE_RATIO - 0.3) * Math.max(0, Math.min(1, (bpm - 68) / 10));
-    if (bpm < DOUBLE_BELOW && offbeat > need && beatHops.length > 8) {
+    if (dblRun.some(Boolean)) {
+      const inDbl = (h: number) => tempoRuns.some((r, i) => dblRun[i] && h >= r.h0 && h < r.h1);
       const dbl: number[] = [];
       for (let i = 0; i < beatHops.length; i++) {
         dbl.push(beatHops[i]);
-        if (i + 1 < beatHops.length) dbl.push(Math.round((beatHops[i] + beatHops[i + 1]) / 2));
+        if (i + 1 < beatHops.length && inDbl(beatHops[i])) dbl.push(Math.round((beatHops[i] + beatHops[i + 1]) / 2));
       }
       beatHops.splice(0, beatHops.length, ...dbl);
-      bpm *= 2;
-      P /= 2;
+      const main = tempoRuns.findIndex((r) => r.bpm === bpm);
+      if (dblRun[Math.max(0, main)]) {
+        bpm *= 2;
+        P /= 2;
+      }
+      tempoRuns.forEach((r, i) => {
+        if (dblRun[i]) r.bpm *= 2;
+      });
       pulses = Float64Array.from(beatHops, hopTime);
       buildSlots();
     }
@@ -417,7 +526,7 @@ export async function analyzeTrack(
         label: sec.seg.label,
         role: sec.seg.role,
         repeat: sec.seg.repeat,
-        meter: meterLabel(sec.layout.h, slotSec, { compound: compoundIn(slotTime(sec.s0), slotTime(sec.s1)), accent: sec.layout.accent }),
+        meter: meterLabel(sec.layout.h, sec.s1 > sec.s0 ? (slotTime(sec.s1) - slotTime(sec.s0)) / (sec.s1 - sec.s0) : slotSec, { compound: compoundIn(slotTime(sec.s0), slotTime(sec.s1)), accent: sec.layout.accent }),
         bars: b - a,
       });
       prevE = energy;
@@ -437,7 +546,7 @@ export async function analyzeTrack(
 
   onProgress?.(1);
   const grid = makeGrid(beats, beatPos, beatLen, bpm, sections);
-  return { duration, bpm, pulses, beats, beatInBar: Uint8Array.from(beatPos), barLength: Uint8Array.from(beatLen), bars, meter, meterConfidence: global.confidence, beatSource: downHop ? 'beat-this' : 'dsp', offbeat, sections, grid };
+  return { tempos: tempoRuns.map((r) => ({ t0: r.t0, bpm: r.bpm })), duration, bpm, pulses, beats, beatInBar: Uint8Array.from(beatPos), barLength: Uint8Array.from(beatLen), bars, meter, meterConfidence: global.confidence, beatSource: downHop ? 'beat-this' : 'dsp', offbeat, sections, grid };
 }
 
 function makeGrid(beats: Float64Array, pos: number[], len: number[], bpm: number, sections: Section[]): BeatSource & { meterAt(t: number): string; sectionAt(t: number): Section | undefined } {

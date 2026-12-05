@@ -98,6 +98,7 @@ function applySize() {
   }
   engine.resize(w, h);
   const mesh = S.quality === 'high' ? [64, 48] : S.quality === 'low' ? [40, 30] : [48, 36];
+  if (h > w) mesh.reverse(); // portrait window: more cells along the long side
   engine.setMesh(mesh[0], mesh[1]);
 }
 
