@@ -3,16 +3,16 @@
 <h1 align="center">Pulsedrop</h1>
 
 <p align="center">
-  <b>1,829 Milkdrop presets that lock onto the beat.</b><br>
-  A Winamp-skinned music visualizer with a real beat tracker, a scene director and a song-to-video renderer.<br>
-  Web, macOS and Windows. One TypeScript frontend, a small Rust backend.
+  <b>Milkdrop, on the beat.</b><br>
+  1,829 classic Winamp presets, driven by a beat tracker that knows where the bar line is.<br>
+  Free and open source, for the browser, macOS and Windows.
 </p>
 
 <p align="center">
-  <a href="https://junnnnnw00.github.io/pulsedrop/"><b>Website</b></a> ·
   <a href="https://junnnnnw00.github.io/pulsedrop/app/"><b>Open in the browser</b></a> ·
   <a href="https://github.com/junnnnnw00/pulsedrop/releases/latest"><b>Download for macOS / Windows</b></a> ·
-  <a href="#hack-on-it">Hack on it</a> ·
+  <a href="https://junnnnnw00.github.io/pulsedrop/"><b>Website</b></a> ·
+  <a href="https://junnnnnw00.github.io/pulsedrop/how/"><b>How it listens</b></a> ·
   <a href="#한국어">한국어</a>
 </p>
 
@@ -38,23 +38,53 @@ Milkdrop was the best music visualizer ever shipped, and it never really knew wh
 
 Pulsedrop keeps the presets exactly as their authors wrote them and adds a beat tracker that predicts the next beat, a director that picks scenes to match the song, and transitions that land on downbeats. It also adds a skin that looks like 2001.
 
-## Features
+## Try it
 
-- **The whole library.** Every [butterchurn](https://github.com/jberg/butterchurn) pack, merged and de-duplicated: v3 EEL presets compiled to WASM and the v2 converted set. 1,829 presets; 67 that render black or freeze are flagged and skipped.
-- **Learned ears, steady clock.** Two small neural networks from JKU Linz find the beats: [Beat This! Live](https://github.com/CPJKU/beat_this_live) (causal, one 20 ms frame at a time) for anything playing live, and [Beat This!](https://github.com/CPJKU/beat_this) for whole files in video export. They run in a Web Worker on WebAssembly, about 9 MB each, no server. Their activations feed the beat clock below instead of a hand-made onset function, so the clock still predicts the next beat.
-- **A beat tracker that predicts.** Onset autocorrelation with a tempo prior, comb-filter phase and a PLL beat clock that compensates for its own analysis delay. Downbeats come from chroma changes and kick evidence. Drops are caught within about 20 ms.
-- **It counts in more than four.** The bar length is estimated, not assumed: 3/4, 5/4, 6/4, 7/4 and asymmetric meters such as 5/8, 7/8 (2+2+3 or 3+2+2), 9/8, 11/8. The beat LEDs show as many beats as the bar has, and a section that changes meter gets its own count.
-- **It hears the form.** Sections are found bar by bar, and a section that comes back is recognized as the same one (A B A B C B). When the chorus returns, so does the scene it had.
-- **Scenes that fit the song.** Every preset was rendered headlessly and measured for motion, brightness, saturation, detail, beat response and hue. The director scores presets against the music's intensity and brightness, switches on phrase and section boundaries, and hard-cuts on drops. Intensity is read from what the music is made of (how hard the drums hit, how full the spectrum is, how bright it is) and not from volume: every modern recording is mastered loud, and a quiet ballad should not get frantic scenes.
-- **No hitches.** The next preset's shaders compile in the background (`KHR_parallel_shader_compile`) and are committed on the downbeat. A per-frame canvas copy and a GPU program leak in the engine are patched out, and resolution adapts to hold the frame rate.
-- **Milkdrop's own audio variables, sharper.** `bass/mid/treb` keep Milkdrop's scale (≈1.0 on average), so presets behave as authored. The *beat boost* slider adds zoom, rotation and warp pulses on top; at 0% you get stock Milkdrop.
-- **System audio without a share dialog.** In the desktop apps: a Core Audio process tap on macOS 14.2+, WASAPI loopback on Windows. In the browser: screen-share audio (Chrome/Edge).
-- **Winamp, properly.** Windowshade bar with spectrum, scrolling title, beat LEDs and BPM. Playlist editor with folders, drag-to-reorder, shuffle/repeat and M3U. `Z X C V B` transport keys. In the Mac app: the song playing in Apple Music or Spotify, with seek, volume, shuffle and repeat for both, and for Apple Music the queue, playlists and the love button.
-- **Make your own presets.** The editor (`D`) changes a preset while it runs: sliders for motion, image, waveform and borders, Milkdrop equations, and the warp and composite shaders. A mistake shows the error and leaves the picture alone. Save it to your list, or export it as a file to share.
-- **Always on top, any size.** Pin the app window above everything (`A`), shrink it to a 400×225 mini player (`M`), and the bar folds into one row. On the web, `A` opens picture-in-picture.
-- **Touch it.** Tap to burst, drag to pull the vortex around, pinch to zoom, twist to spin, double-tap for the next preset.
-- **Song → video.** The exporter analyzes the whole track first (dynamic-programming beat tracking, downbeats, section boundaries), gives each section its own scene, and renders every frame from the audio at that exact timestamp. H.264 with AAC or Opus, 16:9 / 9:16 / 1:1, up to 4K60.
-- **English and Korean.** Follows your system language; switch in OPTIONS.
+The quickest way is the [web version](https://junnnnnw00.github.io/pulsedrop/app/): open it and drop a song on the page. Nothing is installed and nothing is uploaded. To have it follow Spotify, Apple Music or whatever else the computer is playing, get the [desktop app](https://github.com/junnnnnw00/pulsedrop/releases/latest).
+
+## What it does
+
+### It hears the music
+
+- **The beat, before it happens.** Two small neural networks from JKU Linz, [Beat This!](https://github.com/CPJKU/beat_this) and [Beat This! Live](https://github.com/CPJKU/beat_this_live), find beats and downbeats. A phase-locked clock turns that into a prediction, so the pulse arrives with the kick and not after it.
+- **Meters other than four.** The bar length is measured: 3/4, 5/4, 7/4, 6/8, 9/8, 12/8, and asymmetric meters such as 7/8 in 2+2+3 or 3+2+2. The beat LEDs show as many beats as the bar has.
+- **Verse, chorus, drop.** Sections are found bar by bar. A scene stays for a phrase, a real change in the music brings a new one, and when the chorus returns its scene returns with it. Drops get a hard cut.
+- **Scenes that suit the song.** Every preset was rendered and measured for motion, brightness, colour and beat response. Intensity is read from what the music is made of (drums, how full the sound is, brightness) and not from volume, so a quiet song that was mastered loud still gets calm scenes.
+- **Nothing leaves your machine.** The models run in a Web Worker on WebAssembly. There is no server.
+
+Measured against beats that people tapped on 120 songs in ten genres, 85% of beats are within 0.07 s and 91% of songs are counted in the right meter. [How Pulsedrop hears a song](https://junnnnnw00.github.io/pulsedrop/how/) shows the method with figures from real songs, and the rest of the scores.
+
+### It works with Spotify and Apple Music
+
+On a Mac, open Pulsedrop while Spotify or Apple Music is playing. It shows the song, follows it, and you can run the player from the Winamp bar. No login or API key is needed, because Pulsedrop talks to the app that is already open.
+
+| | Spotify | Apple Music |
+|---|---|---|
+| Song title, artist and position | ✓ | ✓ |
+| Play, pause, skip, seek, volume | ✓ | ✓ |
+| Shuffle and repeat | ✓ | ✓ |
+| Playlists | paste a link once, it stays in your list | your own playlists |
+| Up next | — | ✓ |
+| Love a song, add it to a playlist | — | ✓ |
+
+A song it has heard once is remembered. The next time it comes on, Pulsedrop already knows where the chorus starts. Only measurements are kept, never the audio.
+
+On Windows and in the browser Pulsedrop hears any player too; the title and the controls are in the Mac app only. Your own files play in a Winamp-style playlist with folders, drag-to-reorder, shuffle, repeat and M3U.
+
+### 1,829 presets, and your own
+
+- **The whole library.** Every [butterchurn](https://github.com/jberg/butterchurn) pack, merged and de-duplicated. Search by name or author, mark favourites, ban the ones you dislike, or lock one and let it run. 67 presets that render black or freeze are skipped.
+- **Milkdrop's controls.** The same keys, the same on-screen preset name, and `bass/mid/treb` on Milkdrop's scale so presets behave as authored. The *beat boost* slider adds zoom, rotation and warp pulses on top; at 0% you get stock Milkdrop.
+- **An editor.** Press `D` and it opens on the preset that is running. Sliders for motion, image, waveform and borders, Milkdrop equations, and the warp and composite shaders, all applied while the music plays. A typo shows the error and leaves the picture alone. Save the result to your list, or export it as a file to share.
+- **No hitches.** The next preset's shaders compile in the background and are committed on the downbeat.
+
+### It makes videos
+
+Drop in an audio file and the exporter listens to the whole track first, maps its tempo and sections, gives each section a scene and renders every frame from the audio at that exact moment. H.264 with AAC or Opus, in 16:9, 9:16 or 1:1, up to 4K at 60 frames per second. For long songs the desktop app writes the video to disk as it is made.
+
+### And it looks like Winamp
+
+Windowshade bar with a spectrum, scrolling title, beat LEDs and BPM. `Z X C V B` for transport. Pin the window above everything (`A`) or shrink it to a 400×225 mini player (`M`). On a touch screen, tap to burst, drag to pull the vortex around, pinch to zoom. English and Korean.
 
 ## Screenshots
 
@@ -84,7 +114,7 @@ Pulsedrop keeps the presets exactly as their authors wrote them and adds a beat 
 
 1. Drag Pulsedrop to Applications and open it. macOS blocks it the first time.
 2. Open **System Settings › Privacy & Security** and click **Open Anyway**. Or run `xattr -dr com.apple.quarantine /Applications/Pulsedrop.app`.
-3. Choose **Sound playing on this Mac** and allow **System Audio Recording**. If you want song titles, allow access to Music or Spotify when asked.
+3. Choose **Sound playing on this Mac** and allow **System Audio Recording**. Allow access to Music or Spotify when asked: the song title and the player controls need it.
 </details>
 
 <details>
@@ -100,8 +130,7 @@ Pulsedrop keeps the presets exactly as their authors wrote them and adds a beat 
 | | Browser | macOS app | Windows app |
 |---|---|---|---|
 | What the computer is playing | Screen share with **Share system audio** (Chrome/Edge; macOS needs Chrome 141+) | Direct, Core Audio process tap (14.2+) | Direct, WASAPI loopback |
-| Song title + transport | — | Apple Music, Spotify | — |
-| Up next | — | Apple Music queue | — |
+| Song title + player control | — | Apple Music, Spotify | — |
 | Mic / interface / loopback | ✓ | ✓ | ✓ |
 | Local files + playlist | ✓ (cleared on reload) | ✓ (remembered) | ✓ (remembered) |
 | Stay on top | Picture-in-picture | Pin, on every Space | Pin |
@@ -122,6 +151,7 @@ Milkdrop's layout, plus Winamp's transport.
 | `A` | always on top (app) / picture-in-picture (web) | `M` | mini size ↔ previous size (app) |
 | `F` | full screen | `U` | hide all UI |
 | `F4` / `F5` | preset name / FPS | `S` / `E` | options / video export |
+| `D` | preset editor | | |
 
 ---
 
@@ -167,7 +197,7 @@ What the networks give is used as *evidence*, not as the answer:
 
 If the model files are missing (the single `Pulsedrop.html` opened from disk) or the machine cannot keep up, the built-in signal-processing front end below takes over. OPTIONS › Beat response switches between the two.
 
-On the 8 real tracks evaluated so far, agreement of live beats with an offline reference (Beat This! on the whole file, F-measure at ±70 ms after 12 s) rose from 0.63 to 0.78 with the model driving, and downbeats from 0.42 to 0.63. The reference is itself a model from the same family, so read that as "closer to what the big picture says", not as accuracy against human annotation.
+On the 8 real tracks evaluated so far, agreement of live beats with an offline reference (Beat This! on the whole file, F-measure at ±70 ms after 12 s) rose from 0.63 to 0.78 with the model driving, and downbeats from 0.42 to 0.63. The reference is itself a model from the same family, so read that as "closer to what the big picture says", not as accuracy against human annotation. Against human annotation (120 GTZAN clips in ten genres, whole-song analysis), the beat F-measure at ±70 ms is 85% and 91% of clips get the right number of beats per bar; `scripts/eval-real.ts` reproduces it.
 
 **The built-in front end and the clock:**
 
@@ -204,7 +234,9 @@ Meter (offline and live both have to name the meter and put ≥ 90% / 80% of bar
 | 5/8 (3+2) | 5/8 | 2 |
 | 7/8 (2+2+3) and (3+2+2) | 7/8 | 3, grouped as written |
 | 9/8 (2+2+2+3) | 9/8 | 4 |
-| 6/8 (3+3) | reported as 4/4 over two bars | 2 per bar, which is how 6/8 is felt |
+| 6/8 (3+3) | 12/8, two bars read as one | 4 |
+| 9/8 (3+3+3) | 9/8 | 3 |
+| 12/8 | 12/8 | 4 |
 | 4/4 → 7/8 → 4/4 | each section gets its meter | |
 
 Form: `A A B A B C B B`, `A B A B C B` in 3/4 and `A B A C A B A` come back with every boundary within a bar and every repeat given the same letter.
@@ -249,10 +281,10 @@ At each switch, the director scores every eligible preset against the current en
 
 ### The desktop app
 
-[Tauri 2](https://tauri.app): the same `dist/index.html` the web uses, inside the system webview (WKWebView / WebView2), plus about 600 lines of Rust in `src-tauri/src/lib.rs`.
+[Tauri 2](https://tauri.app): the same `dist/index.html` the web uses, inside the system webview (WKWebView / WebView2), plus about 750 lines of Rust in `src-tauri/src/lib.rs`.
 
 - **System audio**: [`capture-system-or-process-audio`](https://crates.io/crates/capture-system-or-process-audio) opens the default output (Core Audio process tap on macOS 14.2+, WASAPI loopback on Windows), follows device switches, converts to `f32` and streams over a `tauri::ipc::Channel`.
-- **Now playing**: Apple Music and Spotify over JXA (`osascript -l JavaScript`), with a hard timeout so a stuck Apple Event can't pile up processes. `running()` is checked first, so nothing launches by itself.
+- **Now playing and control**: Apple Music and Spotify over JXA (`osascript -l JavaScript`), with a hard timeout so a stuck Apple Event can't pile up processes. `running()` is checked first, so nothing launches by itself. Every value sent to a player is checked in Rust first (a volume is 0 to 100, a Spotify link has to be a Spotify URI).
 - **Window**: always on top plus visible on all workspaces, size presets, size and position remembered.
 - **Files**: native open/save dialogs, recursive folder scan with natural sort, and reads limited to audio extensions.
 
@@ -304,6 +336,8 @@ src/
   engine/     engine (butterchurn wrapper, beat FX), touch
   export/     exporter (plan + render + mux)
   player/     playlist (tags, M3U, persistence)
+  editor.ts   preset editor
+  store.ts    IndexedDB: heard songs, own presets
   i18n.ts     the Korean UI text is the message id; English lives here
   platform.ts bridge to the Tauri commands
   main.ts     UI controller
@@ -323,7 +357,6 @@ test/         synthetic music with known beats, meters and forms; scoring
 | 🟢 | Hand-pick favorite presets for a "best of" pack. | `src/director/library.ts` |
 | 🟡 | **Run `npm run analyze` on music you know and report where it's wrong.** Math rock, shoegaze, jazz, anything with rubato. A track name, the true meter and the output is a great issue. | `src/audio/meter.ts`, `structure.ts` |
 | 🟡 | Bar-by-bar meter changes (7/8 | 4/4 | 7/8 …): the estimator assumes one meter per ~24 s window. | `src/audio/meter.ts` |
-| 🟡 | Compound meters: 6/8 and 12/8 are counted right but labeled 4/4. Detect the triplet subdivision and name them. | `src/audio/meter.ts` |
 | 🟡 | Now playing on Windows via `GlobalSystemMediaTransportControlsSessionManager`: Spotify, browsers, anything that shows up in the volume flyout. | `src-tauri/src/lib.rs` |
 | 🟡 | Ship a Linux build: the capture crate already speaks PipeWire/PulseAudio. | `.github/workflows/release.yml` |
 | 🟡 | MIDI / OSC control for VJ sets: next preset, hard cut, beat boost on knobs. | `src/main.ts` |
@@ -347,32 +380,61 @@ Pulsedrop's own code is MIT.
 
 <h2 id="한국어">한국어</h2>
 
-**Milkdrop 프리셋 1,829개를 박자에 맞춰 돌리는 뮤직 비주얼라이저.** Winamp 스킨, 실시간 비트 트래커, 장면을 고르는 디렉터, 곡을 영상으로 뽑는 렌더러가 들어 있습니다. 웹, macOS, Windows에서 돌아가고, 프런트엔드는 TypeScript 하나에 백엔드는 작은 Rust입니다.
+**Milkdrop을 박자에 맞게.** Winamp 시절 프리셋 1,829개를, 마디 선이 어디인지 아는 비트 트래커로 돌리는 음악 비주얼라이저입니다. 무료 오픈소스이고 브라우저, macOS, Windows에서 됩니다.
 
-[웹사이트](https://junnnnnw00.github.io/pulsedrop/ko/) · [브라우저에서 열기](https://junnnnnw00.github.io/pulsedrop/app/) · [macOS / Windows 다운로드](https://github.com/junnnnnw00/pulsedrop/releases/latest)
+[브라우저에서 열기](https://junnnnnw00.github.io/pulsedrop/app/) · [macOS / Windows 다운로드](https://github.com/junnnnnw00/pulsedrop/releases/latest) · [웹사이트](https://junnnnnw00.github.io/pulsedrop/ko/) · [Pulsedrop이 곡을 듣는 방법](https://junnnnnw00.github.io/pulsedrop/ko/how/)
 
-### 뭐가 다른가
+### 써 보기
 
-- **프리셋은 원본 그대로.** butterchurn 팩 전부(v3 EEL은 WASM으로, v2 변환본 포함)를 합쳤습니다. 까맣게 나오거나 멈추는 67개는 자동으로 뺍니다.
-- **학습된 모델이 박을 듣습니다.** 실시간에는 Beat This! Live, 영상 만들기에는 Beat This!(JKU 린츠, MIT)를 씁니다. 약 9MB짜리 모델이 브라우저 워커에서 돌고, 그 출력을 박자 시계의 입력으로 써서 다음 박 예측은 그대로 유지합니다. 모델 파일이 없거나 기기가 느리면 내장 분석으로 돌아갑니다.
-- **다음 박을 예측하는 비트 트래커.** 온셋 자기상관 + 템포 사전분포, 콤 필터 위상, 분석 지연까지 보정하는 PLL 박자 시계. 다운비트는 화성 변화와 킥으로 찾고, 드롭은 약 20 ms 안에 잡습니다.
-- **4박만 세지 않습니다.** 마디 길이를 추정합니다: 3/4, 5/4, 7/4, 그리고 5/8, 7/8(2+2+3, 3+2+2), 9/8 같은 변박. 박자 LED도 마디의 박 수만큼 켜집니다.
-- **곡 구성을 듣습니다.** 마디 단위로 섹션을 찾고, 돌아온 섹션을 같은 섹션으로 알아봅니다(A B A B C B). 코러스가 돌아오면 그때의 장면도 돌아옵니다.
-- **곡에 맞는 장면.** 모든 프리셋을 헤드리스로 렌더링해 움직임, 밝기, 채도, 디테일, 비트 반응, 색상을 측정해 뒀습니다. 디렉터는 곡의 에너지와 밝기에 맞춰 고르고, 프레이즈와 섹션 경계에서 바꾸고, 드롭에서는 하드컷합니다.
-- **끊김 없음.** 다음 프리셋 셰이더는 백그라운드에서 미리 컴파일해 두었다가 다운비트에 맞춰 바꿉니다.
-- **공유 창 없는 시스템 오디오.** 앱에서는 macOS 14.2+ Core Audio 프로세스 탭, Windows는 WASAPI 루프백으로 바로 받습니다.
-- **진짜 Winamp처럼.** 윈도셰이드 바, 플레이리스트 편집(폴더, 드래그 정렬, 셔플/반복, M3U), `Z X C V B` 키. Mac 앱은 Apple Music/Spotify에서 재생 중인 곡을 보여 주고 탐색, 볼륨, 셔플, 반복을 조작합니다. Apple Music은 다음 곡 목록, 재생 목록, 좋아요까지 됩니다.
-- **프리셋을 직접 만듭니다.** 편집기(`D`)에서 재생 중인 프리셋을 바로 고칩니다. 움직임·화면·파형·테두리는 슬라이더로, 나머지는 Milkdrop 수식과 워프·합성 셰이더로. 틀리면 오류만 뜨고 화면은 그대로입니다. 내 목록에 저장하거나 파일로 내보내 공유할 수 있습니다.
-- **항상 위에, 원하는 크기로.** `A`로 다른 앱 위에 고정, `M`으로 400×225 미니 크기. 작은 창에서는 바가 한 줄로 접힙니다. 웹에서는 `A`가 화면 속 화면입니다.
-- **곡 → 영상.** 곡 전체를 먼저 분석(DP 비트 트래킹, 다운비트, 섹션)하고 섹션마다 장면을 골라 프레임마다 정확한 시점의 오디오로 렌더링합니다. H.264 + AAC/Opus, 16:9·9:16·1:1, 최대 4K60.
-- **영어/한국어.** 시스템 언어를 따르고 OPTIONS에서 바꿀 수 있습니다.
+[웹 버전](https://junnnnnw00.github.io/pulsedrop/app/)을 열고 곡 파일을 끌어다 놓으면 됩니다. 설치할 것도, 업로드되는 것도 없습니다. Spotify나 Apple Music처럼 컴퓨터에서 나오는 소리를 따라가게 하려면 [데스크톱 앱](https://github.com/junnnnnw00/pulsedrop/releases/latest)을 받으세요.
+
+### 음악을 듣습니다
+
+- **박을 미리 압니다.** JKU 린츠의 작은 신경망 두 개(Beat This!, Beat This! Live)가 박과 첫 박을 찾고, 박자 시계가 그것으로 다음 박을 예측합니다. 화면의 박동이 킥보다 늦지 않고 킥과 같이 옵니다.
+- **4박만 세지 않습니다.** 마디 길이를 잽니다. 3/4, 5/4, 7/4, 6/8, 9/8, 12/8, 그리고 2+2+3이나 3+2+2로 나뉘는 7/8 같은 박자까지. 박자 LED도 마디의 박 수만큼 켜집니다.
+- **벌스, 후렴, 드롭.** 마디 단위로 구간을 찾습니다. 프레이즈 동안은 장면을 유지하고, 음악이 실제로 바뀔 때 새 장면으로 넘어가며, 후렴이 돌아오면 그때의 장면도 돌아옵니다. 드롭에서는 하드컷합니다.
+- **곡에 맞는 장면.** 모든 프리셋을 렌더링해 움직임, 밝기, 색, 비트 반응을 재 두었습니다. 곡의 세기는 음량이 아니라 드럼, 소리가 얼마나 꽉 찼는지, 밝기로 판단합니다. 크게 마스터링된 조용한 곡에도 차분한 장면이 나옵니다.
+- **밖으로 나가는 것이 없습니다.** 모델은 브라우저 워커에서 WebAssembly로 돕니다. 서버가 없습니다.
+
+10개 장르 120곡에서 사람이 직접 찍은 박과 비교하면 박의 85%가 0.07초 안에 들어오고, 91%의 곡에서 한 마디의 박 수를 맞힙니다. 방법과 나머지 점수는 [Pulsedrop이 곡을 듣는 방법](https://junnnnnw00.github.io/pulsedrop/ko/how/)에 실제 곡의 그림과 함께 있습니다.
+
+### Spotify, Apple Music과 함께 씁니다
+
+Mac에서 Spotify나 Apple Music을 틀어 둔 채 Pulsedrop을 열면 지금 나오는 곡을 보여 주고, 따라가고, Winamp 바에서 플레이어를 조작할 수 있습니다. 이미 켜져 있는 앱과 직접 주고받기 때문에 로그인이나 API 키는 필요 없습니다.
+
+| | Spotify | Apple Music |
+|---|---|---|
+| 곡 제목, 아티스트, 재생 위치 | ✓ | ✓ |
+| 재생, 일시정지, 다음 곡, 탐색, 볼륨 | ✓ | ✓ |
+| 셔플, 반복 | ✓ | ✓ |
+| 재생 목록 | 링크를 한 번 붙여 넣으면 목록에 남음 | 내 재생 목록 |
+| 다음 곡 목록 | — | ✓ |
+| 좋아요, 재생 목록에 곡 넣기 | — | ✓ |
+
+한 번 들은 곡은 기억합니다. 그 곡이 다시 나오면 후렴이 어디서 시작하는지 이미 압니다. 남기는 것은 측정값뿐이고 소리는 저장하지 않습니다.
+
+Windows와 브라우저에서도 어떤 플레이어의 소리든 듣습니다. 곡 제목 표시와 컨트롤은 Mac 앱에만 있습니다. 가지고 있는 음원 파일은 Winamp식 플레이리스트(폴더, 드래그 정렬, 셔플, 반복, M3U)로 틉니다.
+
+### 프리셋 1,829개, 그리고 직접 만든 것
+
+- **전체 라이브러리.** butterchurn 프리셋 팩을 전부 합치고 중복을 걸렀습니다. 이름이나 제작자로 검색하고, 즐겨찾기에 넣고, 싫은 것은 차단하고, 하나만 고정해 둘 수도 있습니다. 까맣게 나오거나 멈추는 67개는 건너뜁니다.
+- **Milkdrop 조작법 그대로.** 같은 단축키, 화면에 뜨는 프리셋 이름. `bass/mid/treb`도 Milkdrop의 크기 그대로라 프리셋이 만든 사람 의도대로 움직입니다. 비트 부스트를 0%로 내리면 원래 Milkdrop 반응입니다.
+- **편집기.** `D`를 누르면 지금 돌고 있는 프리셋으로 열립니다. 움직임, 화면, 파형, 테두리는 슬라이더로, 나머지는 Milkdrop 수식과 워프·합성 셰이더로 고치고, 음악이 나오는 채로 바로 반영됩니다. 오타가 나면 오류만 알려 주고 화면은 그대로 둡니다. 내 목록에 저장하거나 파일로 내보내 공유할 수 있습니다.
+
+### 곡을 영상으로 만듭니다
+
+음원 파일을 넣으면 곡 전체를 먼저 듣고 템포와 구간을 정리한 뒤, 구간마다 장면을 골라 프레임마다 그 시점의 소리로 렌더링합니다. H.264에 AAC 또는 Opus, 16:9·9:16·1:1, 최대 4K 60프레임. 긴 곡은 데스크톱 앱이 영상을 만드는 대로 디스크에 씁니다.
+
+### Winamp처럼 생겼습니다
+
+스펙트럼, 흐르는 곡 제목, 박자 LED, BPM이 있는 윈도셰이드 바. `Z X C V B`로 재생을 조작합니다. `A`로 다른 창 위에 고정하고 `M`으로 400×225 미니 크기로 줄입니다. 영어와 한국어를 지원합니다.
 
 ### 설치
 
 | | |
 |---|---|
 | **웹** | 위 링크. Releases의 `Pulsedrop.html` 하나만 받아도 오프라인으로 돌아갑니다. |
-| **macOS** 13+ | `…-mac-universal.dmg`. 시스템 오디오는 14.2 이상. 공증되지 않은 앱이라 처음 한 번 **시스템 설정 › 개인정보 보호 및 보안 › 그래도 열기**(또는 `xattr -dr com.apple.quarantine /Applications/Pulsedrop.app`). **이 Mac에서 나오는 소리**를 고르고 ‘시스템 오디오 녹음’을 허용하세요. |
+| **macOS** 13+ | `…-mac-universal.dmg`. 시스템 오디오는 14.2 이상. 공증되지 않은 앱이라 처음 한 번 **시스템 설정 › 개인정보 보호 및 보안 › 그래도 열기**(또는 `xattr -dr com.apple.quarantine /Applications/Pulsedrop.app`). **이 Mac에서 나오는 소리**를 고르고 ‘시스템 오디오 녹음’을 허용하세요. Spotify나 Music 접근을 물으면 허용해야 곡 제목과 컨트롤이 됩니다. |
 | **Windows** 10/11 | `…-windows-x64-setup.exe` 또는 설치 없는 `…-portable.exe`. 서명이 없어 SmartScreen이 막으면 **추가 정보 → 실행**. **이 PC에서 나오는 소리**를 고르면 끝입니다. |
 
 ### 같이 만들기

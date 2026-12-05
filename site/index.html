@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pulsedrop: Milkdrop music visualizer for web, Mac and Windows</title>
-<meta name="description" content="Free, open-source Milkdrop visualizer with 1,829 classic Winamp presets. Follows beats, bars and song sections, works with Spotify or any audio, exports video.">
+<meta name="description" content="Free, open-source Milkdrop visualizer with 1,829 classic Winamp presets. Follows beats, bars and song sections, works with Spotify and Apple Music, exports video.">
 <link rel="canonical" href="https://junnnnnw00.github.io/pulsedrop/">
 <link rel="alternate" hreflang="en" href="https://junnnnnw00.github.io/pulsedrop/">
 <link rel="alternate" hreflang="ko" href="https://junnnnnw00.github.io/pulsedrop/ko/">
@@ -56,7 +56,7 @@
   "@type": "FAQPage",
   "mainEntity": [
     { "@type": "Question", "name": "Is Pulsedrop free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Pulsedrop is free and open source under the MIT license. There are no accounts, ads or paid tiers." } },
-    { "@type": "Question", "name": "Does it work with Spotify and Apple Music?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The desktop apps listen to whatever the computer is playing, so any player works. The Mac app also shows the song title from Spotify or Apple Music and can control playback. In the browser, share a tab or the screen with audio in Chrome or Edge." } },
+    { "@type": "Question", "name": "Does it work with Spotify and Apple Music?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The desktop apps listen to whatever the computer is playing, so any player works. The Mac app also shows the song from Spotify or Apple Music and controls the player: play, skip, seek, volume, shuffle, repeat and playlists. It needs no login. In the browser, share a tab or the screen with audio in Chrome or Edge." } },
     { "@type": "Question", "name": "Are these the original Milkdrop presets?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Pulsedrop runs 1,829 presets from the butterchurn collections, written by Geiss, Rovastar, Flexi, Martin, Zylot and many others, exactly as their authors wrote them. Butterchurn is a WebGL implementation of Milkdrop 2." } },
     { "@type": "Question", "name": "Does my music get uploaded anywhere?", "acceptedAnswer": { "@type": "Answer", "text": "No. All analysis, including the beat-tracking neural networks, runs on your own device. Pulsedrop has no server." } },
     { "@type": "Question", "name": "Can I make a music video with it?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Drop in an audio file and Pulsedrop renders an H.264 video in 16:9, 9:16 or 1:1, up to 4K at 60 frames per second, with scene changes placed on the song's sections." } },
@@ -136,10 +136,32 @@
   </a>
 </section>
 
-<section class="win" id="sources">
-  <div class="bar"><h2>Plays with what you already use</h2></div>
+<section class="win" id="players">
+  <div class="bar"><h2>Works with Spotify and Apple Music</h2></div>
   <div class="pane">
-    <p>Pulsedrop is not a music player you have to move into. Keep listening in Spotify, Apple Music, YouTube or anything else, and Pulsedrop listens along.</p>
+    <p>On a Mac, open Pulsedrop while Spotify or Apple Music is playing. It shows the song, follows it beat by beat, and you can run the player from the Winamp bar. No login or API key is needed, because Pulsedrop talks to the app that is already open.</p>
+    <div class="scroll">
+    <table>
+      <thead><tr><th></th><th>Spotify</th><th>Apple Music</th></tr></thead>
+      <tbody>
+        <tr><th>Song title, artist and position</th><td>Yes</td><td>Yes</td></tr>
+        <tr><th>Play, pause, skip, seek, volume</th><td>Yes</td><td>Yes</td></tr>
+        <tr><th>Shuffle and repeat</th><td>Yes</td><td>Yes</td></tr>
+        <tr><th>Playlists</th><td>Paste a link once and it stays in your list</td><td>Your own playlists, ready to pick</td></tr>
+        <tr><th>Up next</th><td>No</td><td>Yes, double-click to jump</td></tr>
+        <tr><th>Love a song, add it to a playlist</th><td>No</td><td>Yes</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>A song it has heard once is remembered. The next time it comes on, Pulsedrop already knows where the chorus starts and has the scene ready. Only measurements are kept, never the audio, and they stay on your Mac.</p>
+    <p>On Windows and in the browser Pulsedrop hears any player just the same. The song title and the controls are in the Mac app only.</p>
+  </div>
+</section>
+
+<section class="win" id="sources">
+  <div class="bar"><h2>Or anything else that makes sound</h2></div>
+  <div class="pane">
+    <p>Pulsedrop listens to what the computer is playing, so YouTube, a game or a DJ mix work without any setup. A microphone or an audio interface works too, and so do your own files.</p>
     <div class="scroll">
     <table>
       <thead><tr><th></th><th>Browser</th><th>macOS app</th><th>Windows app</th></tr></thead>
@@ -185,6 +207,8 @@
     <div>
       <p>Every preset pack that ships with <a href="https://github.com/jberg/butterchurn">butterchurn</a>, the WebGL implementation of Milkdrop 2, merged and de-duplicated. Search by name or author, mark favourites, ban the ones you dislike, or lock one and let it run.</p>
       <p>Milkdrop's own controls are here too: the same keys, the same on-screen preset name, and a beat boost slider that goes down to zero for the stock Milkdrop response.</p>
+      <h3>Make your own</h3>
+      <p>Press <kbd>D</kbd> and the editor opens on the preset that is running. Drag a slider or change an equation and the picture changes while the music plays. Milkdrop equations and shaders work as they always did, and a typo shows the error without stopping the picture. Save the result to your list, or export it as a file and send it to a friend.</p>
     </div>
     <figure>
       <div class="shot"><img src="img/player-800.webp" srcset="img/player-800.webp 800w, img/player.webp 1440w" sizes="(max-width: 760px) 100vw, 500px" width="1440" height="900" loading="lazy" alt="Pulsedrop's Winamp-style playlist editor and Milkdrop preset list over the visuals"></div>
@@ -232,7 +256,7 @@
     <h3>Is Pulsedrop free?</h3>
     <p>Yes. It is free and open source under the MIT license. There are no accounts, ads or paid tiers.</p>
     <h3>Does it work with Spotify and Apple Music?</h3>
-    <p>Yes. The desktop apps listen to whatever the computer is playing, so any player works. The Mac app also shows the song title from Spotify or Apple Music and can control playback. In the browser, share a tab or the screen with audio in Chrome or Edge.</p>
+    <p>Yes. The desktop apps listen to whatever the computer is playing, so any player works. The Mac app also shows the song from Spotify or Apple Music and controls the player: play, skip, seek, volume, shuffle, repeat and playlists. It needs no login. In the browser, share a tab or the screen with audio in Chrome or Edge.</p>
     <h3>Are these the original Milkdrop presets?</h3>
     <p>Yes. Pulsedrop runs 1,829 presets from the butterchurn collections, written by Geiss, Rovastar, Flexi, Martin, Zylot and many others, exactly as their authors wrote them.</p>
     <h3>Does my music get uploaded anywhere?</h3>
@@ -249,7 +273,7 @@
 <section class="win" id="source">
   <div class="bar"><h2>For developers</h2></div>
   <div class="pane">
-    <p>TypeScript, WebGL 2 and WebAssembly on the web; Tauri 2 with about 600 lines of Rust for the desktop apps. The beat models run in a Web Worker through onnxruntime-web. The README explains the beat clock, meter estimation, section detection and the preset director in detail, and the tests run against synthetic and real music.</p>
+    <p>TypeScript, WebGL 2 and WebAssembly on the web; Tauri 2 with about 750 lines of Rust for the desktop apps. The beat models run in a Web Worker through onnxruntime-web. The README explains the beat clock, meter estimation, section detection and the preset director in detail, and the tests run against synthetic and real music.</p>
     <div class="cta">
       <a class="btn" href="https://github.com/junnnnnw00/pulsedrop">Source on GitHub</a>
       <a class="btn" href="https://github.com/junnnnnw00/pulsedrop/issues">Report a problem</a>

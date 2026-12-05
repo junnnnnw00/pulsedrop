@@ -54,8 +54,8 @@ export interface NativeBridge {
   nowPlaying(withQueue: boolean): Promise<NowPlaying[]>;
   control(app: string, cmd: 'playpause' | 'next' | 'previous' | 'stop' | 'play'): Promise<void>;
   playQueueItem(app: string, index: number): Promise<void>;
-  /** seek (s), volume (0..100), shuffle / love ('0' | '1'), repeat, playPlaylist / addTo (Apple Music playlist id) */
-  controlValue(app: string, cmd: 'seek' | 'volume' | 'shuffle' | 'repeat' | 'love' | 'playPlaylist' | 'addTo', value: string): Promise<void>;
+  /** seek (s), volume (0..100), shuffle / love ('0' | '1'), repeat, playPlaylist / addTo (Apple Music playlist id), playUri (Spotify URI) */
+  controlValue(app: string, cmd: 'seek' | 'volume' | 'shuffle' | 'repeat' | 'love' | 'playPlaylist' | 'addTo' | 'playUri', value: string): Promise<void>;
   /** playlists made by the user in Apple Music; empty when it is not running */
   musicPlaylists(): Promise<AppPlaylist[]>;
   /** OS file drags onto the window (the webview gets no HTML5 drop events for them) */

@@ -528,7 +528,7 @@ function syncTransport() {
 }
 /** the player that the transport acts on when the sound comes from Apple Music or Spotify */
 const remoteApp = () => (np && live.kind === 'display' && native ? np : null);
-function remoteSet(cmd: 'seek' | 'volume' | 'shuffle' | 'repeat' | 'love' | 'playPlaylist' | 'addTo', value: string, poll = true) {
+function remoteSet(cmd: 'seek' | 'volume' | 'shuffle' | 'repeat' | 'love' | 'playPlaylist' | 'addTo' | 'playUri', value: string, poll = true) {
   const r = remoteApp();
   if (!r) return Promise.resolve(false);
   return native!.controlValue(r.app, cmd, value).then(
@@ -653,6 +653,7 @@ function renderUpNext() {
   const music = r.app === 'Music';
   $('npLabel').textContent = `${music ? 'APPLE MUSIC' : 'SPOTIFY'}${r.playlist ? ` — ${r.playlist}` : ''}`;
   $('npRow').hidden = !music;
+  $('spBox').hidden = music;
   $('npLove').setAttribute('aria-pressed', String(!!r.loved));
   if (music && !$('playlist').hidden) loadAppLists();
   const q = r.queue;
@@ -697,6 +698,111 @@ $('npAdd').addEventListener('change', async (e) => {
   }
   sel.value = '';
 });
+// Spotify gives scripts no list of playlists, but it plays any link it is handed. Links the user pasted are kept here.
+type SpLink = { uri: string; name: string };
+const SP_KEY = 'pulsedrop.spotify.links';
+let spLinks: SpLink[] = [];
+try {
+  spLinks = JSON.parse(localStorage.getItem(SP_KEY) || '[]');
+} catch { /* storage unavailable */ }
+const spSave = () => {
+  try { localStorage.setItem(SP_KEY, JSON.stringify(spLinks)); } catch { /* ignore */ }
+};
+function spotifyUri(text: string): string | null {
+  const m = /(?:open\.spotify\.com\/(?:intl-[a-z-]+\/)?|spotify:)(playlist|album|artist|track|show|episode)[/:]([A-Za-z0-9]{22})/.exec(text.trim());
+  return m ? `spotify:${m[1]}:${m[2]}` : null;
+}
+function renderSpLinks(edit = -1) {
+  const ol = $('spList');
+  ol.replaceChildren();
+  spLinks.forEach((l, i) => {
+    const li = document.createElement('li');
+    li.dataset.i = String(i);
+    if (i === edit) {
+      const inp = document.createElement('input');
+      inp.value = l.name;
+      const done = () => {
+        if (inp.value.trim()) l.name = inp.value.trim();
+        spSave();
+        renderSpLinks();
+      };
+      inp.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') done();
+        else if (e.key === 'Escape') renderSpLinks();
+      });
+      inp.addEventListener('blur', done);
+      li.append(inp);
+      ol.appendChild(li);
+      inp.focus();
+      inp.select();
+      return;
+    }
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = l.name;
+    const ren = document.createElement('button');
+    ren.textContent = '✎';
+    ren.dataset.act = 'rename';
+    ren.title = t('이름 바꾸기');
+    const del = document.createElement('button');
+    del.textContent = '×';
+    del.dataset.act = 'remove';
+    del.title = t('목록에서 지우기');
+    li.append(nm, ren, del);
+    ol.appendChild(li);
+  });
+  ol.hidden = spLinks.length === 0;
+}
+async function spPlay(uri: string) {
+  if (!(await remoteSet('playUri', uri))) toast(t('Spotify가 이 링크를 틀지 못했습니다.'), 3500);
+}
+$('spLink').addEventListener('keydown', async (e) => {
+  e.stopPropagation();
+  if (e.key !== 'Enter') return;
+  const inp = e.target as HTMLInputElement;
+  const uri = spotifyUri(inp.value);
+  if (!uri) {
+    toast(t('Spotify 링크가 아닙니다. Spotify에서 공유 → 링크 복사로 가져온 주소를 넣으세요.'), 4000);
+    return;
+  }
+  inp.value = '';
+  spPlay(uri);
+  if (spLinks.some((l) => l.uri === uri)) return;
+  const [, kind, id] = uri.split(':');
+  const link: SpLink = { uri, name: `${kind} ${id.slice(0, 6)}` };
+  spLinks.push(link);
+  spSave();
+  renderSpLinks();
+  // the title comes from Spotify's public embed service; a private playlist has none there and keeps the short name
+  try {
+    const r = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/${kind}/${id}`)}`);
+    const title = r.ok ? (await r.json()).title : '';
+    if (typeof title === 'string' && title.trim()) {
+      link.name = title.trim().slice(0, 120);
+      spSave();
+      renderSpLinks();
+    }
+  } catch { /* offline or private: the user can rename it */ }
+});
+$('spList').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('button');
+  const li = (e.target as HTMLElement).closest('li[data-i]') as HTMLElement | null;
+  if (!b || !li) return;
+  const i = +li.dataset.i!;
+  if (b.dataset.act === 'rename') renderSpLinks(i);
+  else {
+    spLinks.splice(i, 1);
+    spSave();
+    renderSpLinks();
+  }
+});
+$('spList').addEventListener('dblclick', (e) => {
+  const el = e.target as HTMLElement;
+  const li = el.closest('li[data-i]') as HTMLElement | null;
+  if (li && !el.closest('button, input')) spPlay(spLinks[+li.dataset.i!].uri);
+});
+renderSpLinks();
 $('upNext').addEventListener('dblclick', (e) => {
   const li = (e.target as HTMLElement).closest('li[data-i]') as HTMLElement | null;
   if (li && np && native) native.playQueueItem(np.app, +li.dataset.i!).then(() => setTimeout(pollNowPlaying, 300));

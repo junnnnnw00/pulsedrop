@@ -542,6 +542,7 @@ function run(argv) {
       else if (cmd === 'repeat') { if (music) a.songRepeat = v; else a.repeating = v !== 'off'; }
       else if (cmd === 'love') { const t = a.currentTrack(); try { t.favorited = v === '1'; } catch (e) { t.loved = v === '1'; } }
       else if (cmd === 'playPlaylist') a.userPlaylists.whose({ persistentID: v })[0].play();
+      else if (cmd === 'playUri') a.playTrack(v);
       else if (cmd === 'addTo') a.duplicate(a.currentTrack(), { to: a.userPlaylists.whose({ persistentID: v })[0] });
     } catch (e) { return 'error: ' + e.message; }
   }
@@ -623,7 +624,15 @@ async fn control(app: String, cmd: String) -> CmdResult<()> {
 }
 
 /// Commands that carry a value: seek (seconds), volume (0..100), shuffle / love (0 or 1), repeat (off, one, all),
-/// playPlaylist / addTo (the persistent ID of an Apple Music playlist).
+/// playPlaylist / addTo (the persistent ID of an Apple Music playlist), playUri (a Spotify URI).
+fn spotify_uri(v: &str) -> bool {
+    let mut p = v.split(':');
+    p.next() == Some("spotify")
+        && matches!(p.next(), Some("playlist" | "album" | "artist" | "track" | "show" | "episode"))
+        && p.next().is_some_and(|id| id.len() == 22 && id.chars().all(|c| c.is_ascii_alphanumeric()))
+        && p.next().is_none()
+}
+
 #[tauri::command]
 async fn control_value(app: String, cmd: String, value: String) -> CmdResult<()> {
     let music = app == "Music";
@@ -635,6 +644,8 @@ async fn control_value(app: String, cmd: String, value: String) -> CmdResult<()>
             "love" => music && (value == "0" || value == "1"),
             "repeat" => ["off", "one", "all"].contains(&value.as_str()),
             "playPlaylist" | "addTo" => music && value.len() == 16 && value.chars().all(|c| c.is_ascii_hexdigit()),
+            // a Spotify URI: an album, a playlist, an artist, a track, a show or an episode
+            "playUri" => !music && spotify_uri(&value),
             _ => false,
         };
     if !ok {

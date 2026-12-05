@@ -56,7 +56,7 @@
   "@type": "FAQPage",
   "mainEntity": [
     { "@type": "Question", "name": "Pulsedrop은 무료인가요?", "acceptedAnswer": { "@type": "Answer", "text": "네. MIT 라이선스의 무료 오픈소스입니다. 계정도, 광고도, 유료 요금제도 없습니다." } },
-    { "@type": "Question", "name": "Spotify나 Apple Music과 같이 쓸 수 있나요?", "acceptedAnswer": { "@type": "Answer", "text": "네. 데스크톱 앱은 컴퓨터에서 나는 소리를 그대로 듣기 때문에 어떤 플레이어든 됩니다. Mac 앱은 Spotify와 Apple Music의 곡 제목을 보여 주고 재생도 제어합니다. 브라우저에서는 Chrome이나 Edge에서 탭 또는 화면을 오디오와 함께 공유하면 됩니다." } },
+    { "@type": "Question", "name": "Spotify나 Apple Music과 같이 쓸 수 있나요?", "acceptedAnswer": { "@type": "Answer", "text": "네. 데스크톱 앱은 컴퓨터에서 나는 소리를 그대로 듣기 때문에 어떤 플레이어든 됩니다. Mac 앱은 Spotify와 Apple Music에서 나오는 곡을 보여 주고 재생, 다음 곡, 탐색, 볼륨, 셔플, 반복, 재생 목록까지 조작합니다. 로그인은 필요 없습니다. 브라우저에서는 Chrome이나 Edge에서 탭 또는 화면을 오디오와 함께 공유하면 됩니다." } },
     { "@type": "Question", "name": "원래 Milkdrop 프리셋 그대로인가요?", "acceptedAnswer": { "@type": "Answer", "text": "네. butterchurn 모음에 들어 있는 프리셋 1,829개를 Geiss, Rovastar, Flexi, Martin, Zylot 등 원작자가 쓴 그대로 실행합니다." } },
     { "@type": "Question", "name": "음악이 어딘가로 업로드되나요?", "acceptedAnswer": { "@type": "Answer", "text": "아니요. 비트를 찾는 신경망을 포함해 모든 분석이 내 기기에서 돌아갑니다. Pulsedrop에는 서버가 없습니다." } },
     { "@type": "Question", "name": "뮤직비디오를 만들 수 있나요?", "acceptedAnswer": { "@type": "Answer", "text": "네. 음원 파일을 넣으면 16:9, 9:16, 1:1 비율의 H.264 영상을 최대 4K 60프레임으로 만들어 줍니다." } },
@@ -136,10 +136,32 @@
   </a>
 </section>
 
-<section class="win" id="sources">
-  <div class="bar"><h2>쓰던 플레이어 그대로</h2></div>
+<section class="win" id="players">
+  <div class="bar"><h2>Spotify, Apple Music과 함께</h2></div>
   <div class="pane">
-    <p>Pulsedrop은 갈아타야 하는 음악 플레이어가 아닙니다. Spotify, Apple Music, YouTube 등 쓰던 것으로 계속 들으면 Pulsedrop이 옆에서 같이 듣습니다.</p>
+    <p>Mac에서 Spotify나 Apple Music을 틀어 둔 채 Pulsedrop을 여세요. 지금 나오는 곡을 보여 주고 박자를 따라가며, Winamp 바에서 플레이어를 바로 조작할 수 있습니다. 이미 켜져 있는 앱과 직접 주고받기 때문에 로그인이나 API 키는 필요 없습니다.</p>
+    <div class="scroll">
+    <table>
+      <thead><tr><th></th><th>Spotify</th><th>Apple Music</th></tr></thead>
+      <tbody>
+        <tr><th>곡 제목, 아티스트, 재생 위치</th><td>가능</td><td>가능</td></tr>
+        <tr><th>재생, 일시정지, 다음 곡, 탐색, 볼륨</th><td>가능</td><td>가능</td></tr>
+        <tr><th>셔플, 반복</th><td>가능</td><td>가능</td></tr>
+        <tr><th>재생 목록</th><td>링크를 한 번 붙여 넣으면 목록에 남음</td><td>내 재생 목록에서 바로 선택</td></tr>
+        <tr><th>다음 곡 목록</th><td>없음</td><td>가능, 더블클릭으로 이동</td></tr>
+        <tr><th>좋아요, 재생 목록에 곡 넣기</th><td>없음</td><td>가능</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>한 번 들은 곡은 기억합니다. 그 곡이 다시 나오면 후렴이 어디서 시작하는지 이미 알고 장면을 준비해 둡니다. 남기는 것은 측정값뿐이고 소리는 저장하지 않으며, Mac 밖으로 나가지 않습니다.</p>
+    <p>Windows와 브라우저에서도 어떤 플레이어의 소리든 똑같이 듣습니다. 곡 제목 표시와 컨트롤은 Mac 앱에만 있습니다.</p>
+  </div>
+</section>
+
+<section class="win" id="sources">
+  <div class="bar"><h2>소리가 나는 것이면 무엇이든</h2></div>
+  <div class="pane">
+    <p>Pulsedrop은 컴퓨터에서 나는 소리를 듣습니다. 그래서 YouTube나 게임, DJ 믹스도 따로 설정할 것 없이 됩니다. 마이크나 오디오 인터페이스, 가지고 있는 음원 파일도 됩니다.</p>
     <div class="scroll">
     <table>
       <thead><tr><th></th><th>브라우저</th><th>macOS 앱</th><th>Windows 앱</th></tr></thead>
@@ -185,6 +207,8 @@
     <div>
       <p>Milkdrop 2의 WebGL 구현인 <a href="https://github.com/jberg/butterchurn">butterchurn</a>에 딸린 프리셋 팩을 전부 합치고 중복을 걸러 냈습니다. 이름이나 제작자로 검색하고, 즐겨찾기에 넣고, 싫은 것은 차단하고, 하나만 고정해 둘 수도 있습니다.</p>
       <p>Milkdrop의 조작법도 그대로입니다. 같은 단축키, 화면에 뜨는 프리셋 이름, 그리고 0으로 내리면 원래 Milkdrop 반응이 되는 비트 부스트 슬라이더가 있습니다.</p>
+      <h3>직접 만들기</h3>
+      <p><kbd>D</kbd>를 누르면 지금 돌고 있는 프리셋으로 편집기가 열립니다. 슬라이더를 움직이거나 수식을 고치면 음악이 나오는 채로 화면이 바뀝니다. Milkdrop 수식과 셰이더를 그대로 쓸 수 있고, 오타가 나도 오류만 알려 주고 화면은 멈추지 않습니다. 만든 것은 내 목록에 저장하거나 파일로 내보내 친구에게 보낼 수 있습니다.</p>
     </div>
     <figure>
       <div class="shot"><img src="../img/player-800.webp" srcset="../img/player-800.webp 800w, ../img/player.webp 1440w" sizes="(max-width: 760px) 100vw, 500px" width="1440" height="900" loading="lazy" alt="비주얼 위에 뜬 Winamp풍 재생목록 편집기와 Milkdrop 프리셋 목록"></div>
@@ -232,7 +256,7 @@
     <h3>Pulsedrop은 무료인가요?</h3>
     <p>네. MIT 라이선스의 무료 오픈소스입니다. 계정도, 광고도, 유료 요금제도 없습니다.</p>
     <h3>Spotify나 Apple Music과 같이 쓸 수 있나요?</h3>
-    <p>네. 데스크톱 앱은 컴퓨터에서 나는 소리를 그대로 듣기 때문에 어떤 플레이어든 됩니다. Mac 앱은 Spotify와 Apple Music의 곡 제목을 보여 주고 재생도 제어합니다. 브라우저에서는 Chrome이나 Edge에서 탭 또는 화면을 오디오와 함께 공유하면 됩니다.</p>
+    <p>네. 데스크톱 앱은 컴퓨터에서 나는 소리를 그대로 듣기 때문에 어떤 플레이어든 됩니다. Mac 앱은 Spotify와 Apple Music에서 나오는 곡을 보여 주고 재생, 다음 곡, 탐색, 볼륨, 셔플, 반복, 재생 목록까지 조작합니다. 로그인은 필요 없습니다. 브라우저에서는 Chrome이나 Edge에서 탭 또는 화면을 오디오와 함께 공유하면 됩니다.</p>
     <h3>원래 Milkdrop 프리셋 그대로인가요?</h3>
     <p>네. butterchurn 모음에 들어 있는 프리셋 1,829개를 Geiss, Rovastar, Flexi, Martin, Zylot 등 원작자가 쓴 그대로 실행합니다.</p>
     <h3>음악이 어딘가로 업로드되나요?</h3>
@@ -249,7 +273,7 @@
 <section class="win" id="source">
   <div class="bar"><h2>개발자에게</h2></div>
   <div class="pane">
-    <p>웹은 TypeScript, WebGL 2, WebAssembly로, 데스크톱 앱은 Tauri 2와 약 600줄의 Rust로 만들었습니다. 비트 모델은 onnxruntime-web으로 Web Worker에서 돕니다. 비트 시계, 박자표 추정, 구간 인식, 프리셋 연출의 원리는 README에 자세히 적어 두었고, 테스트는 합성 음악과 실제 음악으로 돌립니다.</p>
+    <p>웹은 TypeScript, WebGL 2, WebAssembly로, 데스크톱 앱은 Tauri 2와 약 750줄의 Rust로 만들었습니다. 비트 모델은 onnxruntime-web으로 Web Worker에서 돕니다. 비트 시계, 박자표 추정, 구간 인식, 프리셋 연출의 원리는 README에 자세히 적어 두었고, 테스트는 합성 음악과 실제 음악으로 돌립니다.</p>
     <div class="cta">
       <a class="btn" href="https://github.com/junnnnnw00/pulsedrop">GitHub에서 소스 보기</a>
       <a class="btn" href="https://github.com/junnnnnw00/pulsedrop/issues">문제 알리기</a>
