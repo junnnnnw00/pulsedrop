@@ -1,11 +1,23 @@
 // Analyze any audio file from the command line: tempo, meter, bars, sections.
-//   npm run analyze -- song.mp3 [more files…] [--live] [--json]
-// Decoding uses ffmpeg (must be on PATH). --live also runs the real-time analyzer and reports
-// what the app would have known while the song played.
+//   npm run analyze -- song.mp3 [more files…] [--model] [--live] [--json]
+// Decoding uses ffmpeg (must be on PATH). --model feeds the analysis from Beat This! as video export
+// does (without it: the built-in tracker). --live also runs the real-time analyzer and reports what
+// the app would have known while the song played.
 import { spawnSync } from 'node:child_process';
 import { basename } from 'node:path';
 import { analyzeTrack } from '../src/audio/offline';
 import { MusicAnalyzer } from '../src/audio/music';
+import { loadBeatThis, beatThis, type BeatThisModel } from '../src/audio/beatthis';
+import { readFileSync } from 'node:fs';
+
+let bt: BeatThisModel | null = null;
+async function model() {
+  if (!bt) {
+    const ort = await import('onnxruntime-web');
+    bt = await loadBeatThis(ort as any, readFileSync('public/models/mel_spectrogram.onnx'), readFileSync('public/models/beat_this_small.onnx'));
+  }
+  return bt;
+}
 
 export function decode(file: string, sr = 44100): Float32Array {
   const r = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-ac', '1', '-ar', String(sr), '-f', 'f32le', '-'], { maxBuffer: 1 << 30 });
@@ -14,10 +26,10 @@ export function decode(file: string, sr = 44100): Float32Array {
 }
 const mmss = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 
-export async function report(file: string, live: boolean, json: boolean) {
+export async function report(file: string, live: boolean, json: boolean, useModel = false) {
   const sr = 44100;
   const x = decode(file, sr);
-  const an = await analyzeTrack(x, sr);
+  const an = await analyzeTrack(x, sr, undefined, useModel ? await beatThis(await model(), x, sr) : undefined);
   if (an.tempos.length > 1) console.log('tempo map: ' + an.tempos.map((x) => `${Math.floor(x.t0 / 60)}:${String(Math.floor(x.t0 % 60)).padStart(2, '0')} ${x.bpm.toFixed(0)}`).join(' | '));
   if (json) {
   console.log(JSON.stringify({ file, bpm: an.bpm, meter: an.meter, meterConfidence: an.meterConfidence, offbeat: an.offbeat, bars: Array.from(an.bars), beats: Array.from(an.beats), pulses: Array.from(an.pulses), sections: an.sections }));
@@ -50,10 +62,10 @@ if (process.argv[1]?.endsWith('analyze.ts')) {
   const args = process.argv.slice(2);
   const files = args.filter((a) => !a.startsWith('--'));
   if (!files.length) {
-    console.log('usage: npm run analyze -- <audio files…> [--live] [--json]');
+    console.log('usage: npm run analyze -- <audio files…> [--model] [--live] [--json]');
     process.exit(1);
   }
   (async () => {
-    for (const f of files) await report(f, args.includes('--live'), args.includes('--json'));
+    for (const f of files) await report(f, args.includes('--live'), args.includes('--json'), args.includes('--model'));
   })();
 }

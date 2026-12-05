@@ -71,6 +71,7 @@
 <header class="top">
   <a class="name" href="./"><img src="img/icon-256.png" width="24" height="24" alt="">PULSEDROP</a>
   <a href="app/">Open in browser</a>
+  <a href="how/">How it listens</a>
   <a href="https://github.com/junnnnnw00/pulsedrop/releases/latest">Download</a>
   <a href="https://github.com/junnnnnw00/pulsedrop">GitHub</a>
   <a href="ko/" lang="ko" hreflang="ko">한국어</a>
@@ -85,6 +86,7 @@
     <div class="cta">
       <a class="btn go" href="app/">Open in your browser</a>
       <a class="btn" href="https://github.com/junnnnnw00/pulsedrop/releases/latest">Download for macOS or Windows</a>
+      <a class="btn" href="how/">See how Pulsedrop hears a song</a>
       <small>Free and open source. No account, nothing uploaded.</small>
     </div>
   </div>
@@ -121,13 +123,17 @@
       <h3>Verse, chorus, drop</h3>
       <p>Sections are found bar by bar. A scene stays for a whole phrase, a real change in the music brings a new one, and when a section returns its scene returns with it. Drops get a hard cut.</p>
       <h3>Scenes that suit the song</h3>
-      <p>Every preset was rendered and measured for motion, brightness, colour and how it responds to a beat. Quiet passages get calm pictures and loud ones get busy pictures.</p>
+      <p>Every preset was rendered and measured for motion, brightness, colour and how it responds to a beat. Calm music gets calm pictures and intense music gets busy ones. Intensity is judged by what the music is made of (drums, how full the sound is, brightness) and not by volume, so a quiet song that was mastered loud still gets calm scenes.</p>
     </div>
     <figure>
       <div class="shot"><video src="img/demo.mp4" poster="img/demo-poster.jpg" width="432" height="243" autoplay muted loop playsinline preload="none" aria-label="Exported video: a quiet intro pulses on the beat, then the picture cuts hard on the drop"></video></div>
       <figcaption>Rendered by the exporter from a 128 BPM test track. The intro breathes, the drop gets a hard cut, then every kick lands.</figcaption>
     </figure>
   </div>
+  <a class="howlink" href="how/">
+    <span class="howlink-text"><strong>See how Pulsedrop hears a song</strong><span>How it finds beats and bars, the form of a song and its mood, explained with figures from real songs. Try them yourself, and see the scores against human answers.</span><em>Read how it listens →</em></span>
+    <span class="howlink-shots"><img src="img/how-form-en.webp" width="720" height="470" loading="lazy" alt="The form of a song, drawn from how alike its bars are"><img src="img/how-fold-en.webp" width="720" height="330" loading="lazy" alt="Finding how many beats a bar has"><img src="img/how-long-en.webp" width="720" height="210" loading="lazy" alt="Sections and tempo of a 22-minute song"></span>
+  </a>
 </section>
 
 <section class="win" id="sources">
@@ -234,7 +240,7 @@
     <h3>Can I make a music video with it?</h3>
     <p>Yes. Drop in an audio file and Pulsedrop renders an H.264 video in 16:9, 9:16 or 1:1, up to 4K at 60 frames per second.</p>
     <h3>How is it different from Winamp's Milkdrop, projectM or butterchurn?</h3>
-    <p>Those react to how loud the bass, mids and treble are and change presets on a timer. Pulsedrop adds a beat tracker that predicts the next beat, estimates the bar length and meter, finds song sections, and uses all of that to choose presets and to time the changes.</p>
+    <p>Those react to how loud the bass, mids and treble are and change presets on a timer. Pulsedrop adds a beat tracker that predicts the next beat, estimates the bar length and meter, finds song sections, and uses all of that to choose presets and to time the changes. <a href="how/">How it hears a song, with measured examples and scores</a>.</p>
     <h3>How well does it follow unusual music?</h3>
     <p>Steady music in any common or odd meter works well. Music with no pulse, such as ambient or free-time passages, falls back to reacting to what it hears. Meters that change every bar are averaged out when listening live. The <a href="https://github.com/junnnnnw00/pulsedrop#readme">README</a> has measurements and known limits.</p>
   </div>

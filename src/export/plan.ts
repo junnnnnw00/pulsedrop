@@ -54,6 +54,7 @@ export function planTimeline(an: TrackAnalysis, lib: Library, o: { style: Transi
   let lastT = -1e9; // when the scene on screen came up
   let last = { energy: 0.5, brightness: 0.5 }; // …and what the music was like then
   an.sections.forEach((s, si) => {
+    if (s.role === 'silence') return; // the picture runs on through a silence
     const mine = scenes.get(s.label) ?? [];
     scenes.set(s.label, mine);
     let slot = 0;
@@ -69,7 +70,7 @@ export function planTimeline(an: TrackAnalysis, lib: Library, o: { style: Transi
     };
     const longHold = (o.style === 'classic' ? 14 : 40 - 14 * s.energy) / o.pace;
     // section boundary
-    if (si === 0) {
+    if (!plan.length) {
       plan.push({ t: 0, idx: sceneFor('contrast'), blend: 0, reason: 'start' });
       lastT = 0;
       last = s;

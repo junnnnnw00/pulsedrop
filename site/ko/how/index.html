@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulsedrop은 음악을 어떻게 듣는가: 박, 마디, 구조, 분위기</title>
+<meta name="description" content="음악 비주얼라이저가 박과 마디선, 박자표, 섹션, 분위기를 찾는 방법을 실제 녹음에서 잰 데이터로 보여 주고, 사람이 표시한 정답과 비교한 점수를 공개합니다.">
+<link rel="canonical" href="https://junnnnnw00.github.io/pulsedrop/ko/how/">
+<link rel="alternate" hreflang="en" href="https://junnnnnw00.github.io/pulsedrop/how/">
+<link rel="alternate" hreflang="ko" href="https://junnnnnw00.github.io/pulsedrop/ko/how/">
+<link rel="icon" href="../../favicon.ico" sizes="any">
+<meta name="theme-color" content="#14141d">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Pulsedrop">
+<meta property="og:title" content="Pulsedrop이 음악을 듣는 방법">
+<meta property="og:description" content="박, 마디, 섹션, 분위기. 실제 녹음에서 잰 데이터와 사람의 정답 대비 점수.">
+<meta property="og:url" content="https://junnnnnw00.github.io/pulsedrop/ko/how/">
+<meta property="og:image" content="https://junnnnnw00.github.io/pulsedrop/img/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="../../fonts/silkscreen-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../site.css">
+<link rel="stylesheet" href="../../how/how.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="name" href="../"><img src="../../img/icon-256.png" width="24" height="24" alt="">PULSEDROP</a>
+  <a href="../../app/">브라우저에서 열기</a>
+  <a href="https://github.com/junnnnnw00/pulsedrop/releases/latest">다운로드</a>
+  <a href="https://github.com/junnnnnw00/pulsedrop">GitHub</a>
+  <a href="../../how/" lang="en" hreflang="en">English</a>
+</header>
+
+<main>
+<section class="win hero">
+  <div class="bar"><p>음악을 듣는 방법</p></div>
+  <div class="pane">
+    <h1>Pulsedrop은 음악을 어떻게 듣는가</h1>
+    <p class="lede">Milkdrop은 소리가 커지면 화면이 반응합니다. Pulsedrop은 여기에 박이 어디인지, 지금이 마디의 몇 번째 박인지, 곡의 어느 대목인지, 음악이 얼마나 격한지를 더해서 화면에 알려 줍니다.</p>
+    <p>아래 그림은 손으로 그린 것이 아니라 실제 곡을 앱의 분석 코드(<a href="https://github.com/junnnnnw00/pulsedrop/tree/main/src/audio"><code>src/audio</code></a>)에 넣어 나온 결과입니다. 예시로 두 곡을 씁니다. 김뜻돌의 <b>Mikael (Live)</b>은 4분 44초 동안 빠르기가 변하지 않는 슈게이즈 곡입니다. Dream Theater의 <b>Illumination Theory</b>는 22분짜리 곡으로, 빠르기와 박자가 여러 번 바뀌고 끝부분에 30초 무음과 숨은 트랙이 있습니다. 그림 위에 마우스를 올리면 값이 나옵니다.</p>
+    <div class="lcd">
+      <div><b data-num="results.beats.beatF" data-suffix="%">84%</b><span><strong>박을 맞힌 비율.</strong> 사람이 직접 찍은 박과 0.07초 안에서 일치한 박입니다. 10개 장르 120곡으로 쟀습니다.</span></div>
+      <div><b data-num="results.beats.meterRight" data-suffix="%">90%</b><span><strong>한 마디의 박 수를 맞힌 곡.</strong> 3박자인지 4박자인지를 맞힌 비율입니다. 같은 120곡입니다.</span></div>
+      <div><b data-num="results.heard.errorMs" data-suffix=" ms">1 ms</b><span><strong>다시 듣는 곡의 위치 오차.</strong> 한 번 들은 곡이 다시 나올 때, 지금 곡의 어디인지 찾는 정확도입니다. 1 ms는 천분의 1초입니다.</span></div>
+    </div>
+    <p class="lcd-note">측정 방법과 아직 잘 못하는 부분은 <a href="#check">10번</a>에 있습니다.</p>
+  </div>
+</section>
+
+<section class="win">
+  <div class="bar"><h2>먼저, 용어 네 개</h2></div>
+  <div class="pane">
+    <p>음악 용어가 낯설어도 이 네 가지만 알면 나머지를 읽을 수 있습니다.</p>
+    <ul>
+      <li><b>박</b>: 음악을 들으며 발을 구르는 그 간격입니다.</li>
+      <li><b>템포(BPM)</b>: 1분에 박이 몇 번 오는지입니다. 120 BPM이면 0.5초에 한 번입니다.</li>
+      <li><b>마디</b>: 박 몇 개를 한 묶음으로 센 것입니다. 대부분의 가요와 팝은 "하나 둘 셋 넷"으로 네 박이 한 마디입니다.</li>
+      <li><b>박자표</b>: 한 마디에 박이 몇 개인지를 적는 방법입니다. 4/4는 네 박, 3/4는 왈츠처럼 세 박입니다. 7/8처럼 박의 길이가 고르지 않은 박자도 있습니다.</li>
+    </ul>
+    <div class="fig" id="fig-primer">
+      <div class="seg" role="group" aria-label="박자표">
+        <button data-set="primer" data-v="4/4" aria-pressed="true">4/4</button>
+        <button data-set="primer" data-v="3/4" aria-pressed="false">3/4</button>
+        <button data-set="primer" data-v="7/8" aria-pressed="false">7/8</button>
+      </div>
+      <p class="cap">설명용 그림입니다. 박자표를 바꿔 가며 박과 마디가 어떻게 세어지는지 보세요. 앱의 컨트롤 바에 있는 박 LED가 이렇게 켜집니다.</p>
+    </div>
+    <p>곡은 또 <b>대목</b>으로 나뉩니다. 인트로, 벌스, 후렴 같은 것들입니다. 이 글에서는 이를 섹션이라고 부릅니다.</p>
+  </div>
+</section>
+
+<section class="win">
+  <div class="bar"><h2>1. Milkdrop은 소리 크기에 반응합니다</h2></div>
+  <div class="pane">
+    <p>Milkdrop 프리셋은 매 순간 숫자 세 개를 받습니다. 저음(<code>bass</code>), 중음(<code>mid</code>), 고음(<code>treb</code>)이 평소보다 얼마나 큰지입니다. 프리셋은 저음이 커지면 화면을 키우거나 번쩍이게 만들어져 있습니다.</p>
+    <p>킥 드럼만 또렷하게 들리는 곡에서는 이 방식이 잘 맞습니다. 기타가 가득 찬 곡에서는 저음 크기가 박과 상관없이 계속 출렁입니다. 그리고 소리가 커진 것을 확인한 뒤에 반응하므로 화면은 항상 소리보다 조금 늦습니다.</p>
+    <div class="fig" id="fig-levels">
+      <div class="seg" role="group" aria-label="표시할 내용">
+        <button data-set="levels" data-v="milkdrop" aria-pressed="false">Milkdrop이 받는 것</button>
+        <button data-set="levels" data-v="both" aria-pressed="true">Pulsedrop이 더 아는 것</button>
+      </div>
+      <p class="cap"><i>Mikael (Live)</i>의 1분 36초부터 16초간입니다. 금색 선이 프리셋이 받는 저음 크기입니다. 초록 세로선은 Pulsedrop이 찾은 박, 흰 세로선은 마디의 첫 박입니다. 저음 크기만 봐서는 박이 어디인지 알기 어렵습니다.</p>
+    </div>
+    <p>Pulsedrop은 이 세 숫자를 Milkdrop과 같은 크기로 그대로 넘깁니다. 프리셋이 그 값에 맞춰 만들어졌기 때문입니다. 그 위에 박의 위치를 따로 알려 줍니다.</p>
+  </div>
+</section>
+
+<section class="win">
+  <div class="bar"><h2>2. 박은 누가 찾는가</h2></div>
+  <div class="pane">
+    <p>박을 찾는 일은 신경망 모델 두 개가 맡습니다. 오스트리아 린츠 요하네스 케플러 대학교에서 공개한 모델이고, 사람이 박을 표시해 둔 수천 곡으로 학습했습니다. 둘 다 서버 없이 사용자의 컴퓨터에서 돌아가며 크기는 각각 9MB 정도입니다.</p>
+    <ul>
+      <li><b><a href="https://github.com/CPJKU/beat_this">Beat This!</a></b>는 곡 전체를 한꺼번에 봅니다. 어떤 순간의 앞뒤를 모두 알고 판단하므로 더 정확합니다. 파일을 재생하거나 영상으로 내보낼 때 씁니다.</li>
+      <li><b><a href="https://github.com/CPJKU/beat_this_live">Beat This! Live</a></b>는 소리를 0.02초씩 받으면서 바로 답합니다. 뒤에 무엇이 올지 모르는 채로 판단해야 합니다. Spotify나 브라우저처럼 컴퓨터에서 지금 나오는 소리에 씁니다.</li>
+    </ul>
+    <p>모델이 내놓는 것은 박의 목록이 아닙니다. "지금이 박일 가능성"과 "지금이 마디의 첫 박일 가능성"을 1초에 50번 숫자로 내놓습니다. 이 숫자로 빠르기를 정하고, 마디를 세고, 섹션을 나누고, 분위기를 읽는 부분은 Pulsedrop이 직접 합니다. 아래 3번부터 9번까지가 그 내용입니다.</p>
+  </div>
+</section>
+
+<section class="win">
+  <div class="bar"><h2>3. 어느 빠르기로 셀 것인가</h2></div>
+  <div class="pane">
+    <p>같은 곡도 발을 천천히 구를 수 있고 두 배로 빨리 구를 수 있습니다. 둘 다 음악과 맞아떨어집니다. 사람은 자연스럽게 하나를 고르지만 프로그램은 자주 틀립니다. 느린 곡을 두 배 빠르게 세면 화면이 곡 분위기와 다르게 정신없이 움직입니다.</p>
+    <p><i>Mikael (Live)</i>이 그런 곡입니다. 사람은 1분에 <span data-num="steady.level.bpm" data-fix="0">72</span>번쯤 발을 구르는데, 기타가 그 사이사이를 계속 긁습니다. 소리가 시작되는 지점의 세기만 재면 박 위와 박 사이가 거의 같습니다. 이 값만 보면 두 배 빠른 144가 박처럼 보입니다.</p>
+    <div class="fig" id="fig-level">
+      <p class="cap">곡 전체에서 잰 값입니다. 왼쪽은 소리가 시작되는 세기입니다. 박 사이가 박 위의 <span data-num="steady.level.onsetRatio">–</span>배로 거의 같습니다. 오른쪽은 모델이 매긴 "박일 가능성"입니다. 박 사이는 박 위의 <span data-num="steady.level.modelRatio">–</span>배밖에 안 됩니다. 모델은 느린 쪽을 분명하게 골랐습니다.</p>
+    </div>
+    <p>그래서 Pulsedrop은 빠르기 단계를 모델의 판단에 맡깁니다. 다만 실시간 모델은 뒤를 모르고 판단하기 때문에 가끔 몇 초씩 두 배로 넘어갑니다. Pulsedrop의 박 시계는 그런 변화가 오래 이어질 때만 따라갑니다. 빨라지는 쪽은 15초쯤, 느려지는 쪽은 6초쯤 지켜봅니다.</p>
+    <div class="fig" id="fig-trace">
+      <p class="cap">같은 곡을 실시간으로 들려준 결과입니다. 한 칸이 10초입니다. 위는 실시간 모델이 찍은 박을 그대로 센 것이고, 아래는 Pulsedrop의 박 시계를 거친 뒤입니다.</p>
+    </div>
+  </div>
+</section>
+
+<section class="win">
+  <div class="bar"><h2>4. 박에 늦지 않는 방법</h2></div>
+  <div class="pane">
+    <p>소리를 분석하는 데는 시간이 걸립니다. 소리를 조금 모아야 잴 수 있고, 모델이 답을 내는 데 한 박자 쉬고, 그 결과가 화면에 그려지기까지 또 한 프레임이 지나갑니다. 합치면 0.05~0.08초입니다. 방금 잰 결과를 그대로 그리면 화면은 박보다 그만큼 늦게 번쩍입니다. 짧아 보여도 눈으로 보면 어긋난 것이 느껴집니다.</p>
+    <p>Pulsedrop은 박을 시계처럼 다룹니다. 지금까지 들은 박의 간격을 알면 다음 박이 언제 올지 미리 알 수 있습니다. 화면은 그 시각에 맞춰 그립니다. 시계의 속도와 위치는 새로 들리는 박에 맞춰 조금씩 고칩니다.</p>
+    <div class="fig" id="fig-clock">
+      <label class="slider">분석에 걸리는 시간 <input id="clock-delay" type="range" min="0" max="150" value="70" aria-label="분석 지연(ms)"> <output id="clock-out"></output></label>
+      <p class="cap">설명용 그림입니다. 흰 표시가 실제 소리이고, 금색은 재고 나서 반응하는 화면, 초록은 다음 박을 미리 알고 맞춰 그리는 화면입니다. 슬라이더로 분석 시간을 늘려 보세요.</p>
+    </div>
+    <p>시계가 아직 곡에 맞춰지지 않은 처음 몇 초 동안은 들리는 소리를 따라가고, 맞춰지면 시계로 넘어갑니다.</p>
+  </div>
+</section>
+
+<section class="win">
+  <div class="bar"><h2>5. 한 마디가 몇 박인지 알아내기</h2></div>
+  <div class="pane">
+    <p>모든 곡이 네 박씩 세어지지는 않습니다. 왈츠는 세 박이고, 프로그레시브 록에는 7/8 같은 박자도 나옵니다. Pulsedrop은 한 마디의 길이를 정해 두지 않고 곡에서 알아냅니다.</p>
+    <p>원리는 이렇습니다. 음악은 마디마다 비슷한 무늬가 반복됩니다. 첫 박이 세고, 그다음은 약하고, 하는 식입니다. 곡을 어떤 길이로 잘라서 조각들을 겹쳐 봤을 때 센 소리가 같은 자리에 모이면, 그 길이가 한 마디입니다. 길이가 틀리면 조각마다 무늬가 밀려서 겹쳐도 아무 모양이 나오지 않습니다.</p>
+    <div class="fig" id="fig-fold">
+      <div class="seg" id="fold-ex" role="group" aria-label="예시 곡"></div>
+      <div class="seg" role="group" aria-label="한 마디의 칸 수"><span>한 마디를 몇 칸으로 자를까요?</span><span id="fold-n" class="seg-in"></span><output id="fold-out"></output></div>
+      <div class="seg"><button id="fold-play" data-play="▶ 시험용 곡 듣기" data-stop="■ 멈춤">▶ 시험용 곡 듣기</button></div>
+      <p class="cap"><span id="fold-note"></span> 맞는 길이에서는 2번의 세로줄이 가지런하고 3번의 평균에 높낮이가 뚜렷합니다. 숫자 버튼으로 다른 길이를 골라 보세요. 무늬가 줄마다 옆으로 밀리고 평균이 밋밋해집니다.</p>
+    </div>
+    <p>앱은 3칸부터 14칸까지 모든 길이에 이런 식으로 점수를 매깁니다. 소리의 세기뿐 아니라 저음 타악기, 고음 타악기, 화음이 바뀌는 자리, 모델이 표시한 첫 박도 각각 한 표씩 냅니다. 섹션마다 따로 계산하므로 곡 중간에 박자가 바뀌어도 따라갑니다.</p>
+    <p>위 버튼에는 Dream Theater의 <i>Learning to Live</i>(1992)를 분석한 결과가 들어 있습니다. 박자가 자주 바뀌는 곡입니다. 이 곡을 해설한 <a href="https://destroyerofharmony.com/2013/08/05/learning-to-live-dream-theater-classic-song-to-be-re-discovered/">글</a>은 벌스가 7/4와 6/4를 오가고 브리지는 4/4라고 적고 있습니다. Pulsedrop은 0:51부터를 7/4로, 3:11부터 50초간을 6/4로, 이어지는 4:01부터를 다시 7/4로 읽었습니다. 해설 글에 시각이 적혀 있지 않아 구간을 하나씩 대조하지는 못했습니다.</p>
+    <p class="note">읽지 못한 곳도 있습니다. 같은 글에 따르면 인트로는 15/8이고, 이어서 14/8과 13/8이 한 마디씩 번갈아 나옵니다. Pulsedrop은 이 부분을 4/4로 읽었습니다. 지금 방식은 한 마디를 14칸까지만 세고 섹션 하나에 박자 하나를 붙이기 때문에, 마디마다 바뀌는 박자는 따라가지 못합니다. 사람이 마디를 표시해 둔 120곡에서는 한 마디의 박 수를 <span data-num="results.beats.meterRight">90</span>% 맞혔습니다.</p>
+  </div>
+</section>
+
+<section class="win">
+  <div class="bar"><h2>6. 곡의 구조 찾기</h2></div>
+  <div class="pane">
+    <p>벌스에서 후렴으로 넘어갈 때 화면도 바뀌어야 합니다. 그러려면 곡이 어디서 나뉘는지, 어떤 대목이 다시 나오는지 알아야 합니다.</p>
+    <p>방법은 마디끼리 비교하는 것입니다. 마디마다 소리의 특징을 적어 둡니다. 얼마나 큰지, 밝은지, 저음이 많은지, 어떤 화음인지입니다. 그리고 모든 마디를 다른 모든 마디와 비교해 표로 그립니다.</p>
+    <div class="fig" id="fig-form">
+      <div class="seg" role="group" aria-label="곡">
+        <button data-set="form" data-v="steady" aria-pressed="true">Mikael (Live), 4:44</button>
+        <button data-set="form" data-v="long" aria-pressed="false">Illumination Theory, 22:19</button>
+      </div>
+      <p class="cap">가로와 세로가 모두 곡의 시간입니다. 점 하나는 "가로 시각의 마디와 세로 시각의 마디가 얼마나 닮았는가"이고 밝을수록 닮았습니다. 대각선을 따라 밝은 네모가 보이면 그 구간은 비슷한 마디가 이어진 것, 즉 하나의 섹션입니다. 네모가 대각선에서 떨어진 곳에 또 나타나면 같은 대목이 곡의 다른 곳에서 반복된다는 뜻입니다. 맨 위 색 띠가 Pulsedrop이 나눈 섹션이고, 같은 글자는 같은 대목입니다.</p>
+    </div>
+    <p>섹션의 경계는 두 가지 신호로 찾습니다. 하나는 소리가 바뀌는 곳입니다. 어떤 마디선의 앞 몇 마디와 뒤 몇 마디가 서로 다르면 거기가 경계 후보입니다. 여러 마디를 묶어 비교하기 때문에 드럼이 한 번 튀는 정도로는 경계가 되지 않습니다.</p>
+    <p>다른 하나는 반복이 바뀌는 곳입니다. 같은 밴드가 같은 크기로 연주하면 벌스와 후렴의 소리 자체는 비슷하고 화음만 다를 수 있습니다. 이럴 때는 "이 마디가 곡의 어느 마디와 닮았는가"가 달라지는 지점을 찾습니다.</p>
+    <p>경계가 정해지면 섹션끼리 비교해서 같은 대목에 같은 글자를 붙입니다. 이때 음량은 비교에서 뺍니다. 마지막 후렴을 더 세게 연주해도 같은 후렴으로 보기 위해서입니다.</p>
+    <p class="note">이 부분은 아직 사람만큼 하지 못합니다. 사람이 구조를 표시해 둔 라이브 녹음 <span data-num="results.form.songs">–</span>곡으로 채점하면, 경계를 3초 안에서 맞힌 점수가 <span data-num="results.form.after.hr3">–</span>%입니다. 같은 곡을 다른 사람이 표시한 것끼리 비교하면 <span data-num="results.form.human.hr3">–</span>%가 나옵니다. 같은 대목에 같은 글자를 붙이는 점수는 <span data-num="results.form.after.pair">–</span>%이고 사람끼리는 <span data-num="results.form.human.pair">–</span>%입니다.</p>
+  </div>
+</section>
+
+<section class="win">
+  <div class="bar"><h2>7. 22분짜리 곡 전체</h2></div>
+  <div class="pane">
+    <p>곡의 빠르기는 중간에 바뀔 수 있습니다. Pulsedrop은 곡을 3초 간격으로 훑으며 빠르기를 재고, 그 값들을 이어서 빠르기 지도를 만듭니다. 잠깐 튀는 값에 끌려가지 않도록, 빠르기가 바뀌었다고 보려면 새 빠르기가 여러 구간에 걸쳐 이어져야 합니다.</p>
+    <div class="fig" id="fig-long">
+      <p class="cap"><i>Illumination Theory</i> 전체입니다. 위는 음량, 가운데는 섹션(높이가 강도), 아래는 빠르기입니다. 이 곡은 19분 17초에 끝나고 30초쯤 무음이 이어진 뒤 숨은 트랙이 나오는 것으로 알려져 있습니다. Pulsedrop은 19분 15초부터 19분 47초까지를 무음으로 읽었고, 그 구간에는 박도 마디도 두지 않습니다.</p>
+    </div>
+    <div class="fig" id="fig-steady">
+      <p class="cap"><i>Mikael (Live)</i> 전체입니다. 처음부터 끝까지 빠르기가 하나입니다.</p>
+    </div>
+    <p>무음을 따로 찾는 이유가 있습니다. 박을 세는 프로그램은 소리가 끊겨도 같은 간격으로 계속 세려고 합니다. 그대로 두면 아무 소리도 없는 30초 동안 화면이 박에 맞춰 뛰게 됩니다.</p>
+  </div>
+</section>
+
+<section class="win">
+  <div class="bar"><h2>8. 분위기는 음량과 다릅니다</h2></div>
+  <div class="pane">
+    <p>Pulsedrop은 음악에 어울리는 프리셋을 고릅니다. 잔잔한 곡에는 차분한 그림을, 격한 곡에는 바쁜 그림을 씁니다. 그러려면 음악이 얼마나 격한지 알아야 합니다.</p>
+    <p>소리 크기는 기준이 되지 못합니다. 요즘 음원은 장르와 상관없이 거의 같은 크기로 만들어져 나옵니다. 조용한 발라드도 파일 안에서는 메탈만큼 큽니다. 그래서 Pulsedrop은 음악이 무엇으로 이루어졌는지를 봅니다.</p>
+    <ul>
+      <li>드럼이 얼마나 세게, 자주 치는가. 특히 스네어와 하이햇 같은 높은 소리.</li>
+      <li>소리가 낮은 음부터 높은 음까지 꽉 차 있는가, 또렷한 음 몇 개만 있는가. 디스토션 기타는 꽉 차 있고 피아노 독주는 비어 있습니다.</li>
+      <li>전체적으로 밝은 소리인가.</li>
+    </ul>
+    <div class="fig" id="fig-mood">
+      <p class="cap">장르별로 12곡씩 잰 평균입니다. 회색(소리 크기)은 재즈부터 디스코까지 큰 차이가 없습니다. 초록(강도)은 장르에 따라 뚜렷하게 갈립니다. 강도의 기준값을 이 곡들을 보고 정했기 때문에, 처음 듣는 곡에서 얼마나 잘 맞는지는 이 그림으로 알 수 없습니다.</p>
+    </div>
+    <p>음량은 한 곡 안에서만 씁니다. 같은 곡의 조용한 대목과 큰 대목을 구분하는 데는 음량이 쓸모 있기 때문입니다.</p>
+  </div>
+</section>
+
+<section class="win">
+  <div class="bar"><h2>9. 들어 본 곡은 기억합니다</h2></div>
+  <div class="pane">
+    <p>실시간 분석은 뒤에 무엇이 올지 모르고 하는 추측입니다. 곡 전체를 미리 볼 수 있으면 훨씬 정확합니다. Pulsedrop은 그럴 수 있는 경우를 최대한 만듭니다.</p>
+    <h3>파일을 재생할 때</h3>
+    <p>재생 목록의 파일은 재생과 동시에 뒤에서 전체를 분석합니다. 분석이 끝나면 화면은 실시간 추측 대신 전체 분석 결과를 따라갑니다. 다음 곡은 지금 곡이 나오는 동안 미리 분석해 두므로, 두 번째 곡부터는 첫 박부터 정확합니다.</p>
+    <h3>Spotify나 Apple Music을 들을 때</h3>
+    <p>이때는 파일이 없고 컴퓨터에서 나오는 소리만 있습니다. Pulsedrop은 그 소리를 들으면서 세 가지를 합니다.</p>
+    <ul>
+      <li><b>들은 만큼 다시 확인합니다.</b> 25초쯤마다 최근에 들은 1분 30초를 더 정확한 모델로 다시 분석합니다. 실시간 박 시계가 빠르기를 두 배로 세고 있지 않은지, 박과 박 사이를 박으로 잡고 있지 않은지, 마디의 첫 박이 맞는지 대조하고 틀렸으면 고칩니다.</li>
+      <li><b>곡이 끝나면 기억합니다.</b> 곡 전체를 한 번 분석해서 제목, 가수와 함께 저장합니다. 저장하는 것은 박의 시각, 섹션 같은 분석 결과뿐이고 소리는 남기지 않습니다. 한 곡에 수십 KB입니다.</li>
+      <li><b>다시 나오면 처음부터 압니다.</b> 같은 곡이 다시 재생되면 저장해 둔 분석을 불러옵니다. 지금 곡의 어디를 듣고 있는지는 방금 들은 8초의 리듬을 저장된 리듬과 맞대어 찾습니다. 플레이어가 알려 주는 재생 위치는 대략적인 출발점으로만 씁니다. 그래서 곡 중간으로 건너뛰어도 몇 초 안에 다시 찾습니다.</li>
+    </ul>
+    <p class="note">시험 결과입니다. <i>Mikael (Live)</i>을 한 번 끝까지 들려준 뒤, 37초 지점부터 음량을 낮추고 잡음을 섞어 다시 들려주고, 재생 위치는 0.5초 틀리게 알려 줬습니다. <span data-num="results.heard.foundAfter">–</span>초 만에 위치를 찾았고, 그 뒤 위치 오차는 대부분 <span data-num="results.heard.errorMs">–</span>ms, 가장 클 때 <span data-num="results.heard.worstMs">–</span>ms였습니다. 같은 녹음을 다시 들려준 시험이므로, 리마스터처럼 소리가 다른 판본에서는 결과가 다를 수 있습니다.</p>
+  </div>
+</section>
+
+<section class="win">
+  <div class="bar" id="check"><h2>10. 얼마나 맞는지 확인하는 방법</h2></div>
+  <div class="pane">
+    <p>좋아하는 곡 몇 개만 보면서 분석을 고치면 그 곡들만 잘 맞게 됩니다. 그래서 사람이 정답을 표시해 둔 공개 데이터로 채점합니다. 채점 코드는 모두 저장소에 있습니다.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>항목</th><th>정답</th><th>결과</th></tr></thead>
+      <tbody>
+        <tr><th>박</th><td>10개 장르의 30초짜리 120곡. 사람이 박을 직접 찍었고, 모델이 학습 때 보지 않은 곡들입니다 (GTZAN)</td><td>0.07초 안에서 <span data-num="results.beats.beatF">–</span>% 일치</td></tr>
+        <tr><th>마디의 첫 박</th><td>같은 120곡</td><td><span data-num="results.beats.downF">–</span>%</td></tr>
+        <tr><th>빠르기 단계</th><td>같은 120곡</td><td>사람과 같은 빠르기 <span data-num="results.beats.levelRight">–</span>%, 두 배 <span data-num="results.beats.levelDouble">–</span>%, 절반 <span data-num="results.beats.levelHalf">–</span>%</td></tr>
+        <tr><th>한 마디의 박 수</th><td>같은 120곡</td><td><span data-num="results.beats.meterRight">–</span>%</td></tr>
+        <tr><th>섹션</th><td>사람이 구조를 표시한 라이브 녹음 <span data-num="results.form.songs">–</span>곡 (SALAMI)</td><td>경계 <span data-num="results.form.after.hr3">–</span>%, 글자 <span data-num="results.form.after.pair">–</span>%. 사람끼리는 <span data-num="results.form.human.hr3">–</span>%, <span data-num="results.form.human.pair">–</span>%</td></tr>
+        <tr><th>박자표</th><td>정답을 알고 만든 시험용 곡. 3/4, 5/4, 7/4, 5/8, 7/8, 9/8, 12/8 등 13가지</td><td>모두 통과</td></tr>
+      </tbody>
+    </table></div>
+    <p>직접 돌려 볼 수 있습니다. <code>node scripts/eval-fetch.mjs</code>로 공개 녹음을 내려받고 <code>npx tsx scripts/eval-real.ts beats</code>를 실행합니다. <code>beats</code> 자리에 <code>form</code>, <code>mood</code>를 넣으면 다른 항목을 채점합니다.</p>
+    <h3>아직 잘 못하는 것</h3>
+    <ul>
+      <li><b>섹션 경계.</b> 사람이 표시한 자리에서 한두 마디 어긋나는 경우가 많습니다.</li>
+      <li><b>재즈, 클래식, 블루스의 첫 박.</b> 이 장르에서는 마디의 첫 박을 자주 틀립니다.</li>
+      <li><b>박이 없는 음악.</b> 일정한 박 없이 흘러가는 음악에도 빠르기를 붙입니다.</li>
+      <li><b>처음 듣는 곡의 섹션.</b> 실시간으로 처음 듣는 곡은 뒤를 모르기 때문에 섹션을 실제보다 잘게 나눕니다. 한 번 끝까지 들은 곡은 다음부터 전체 분석을 씁니다.</li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>Pulsedrop은 MIT 라이선스입니다. Beat This!와 Beat This! Live는 JKU 린츠 계산지각연구소의 Francesco Foscarin, Jan Schlüter, Gerhard Widmer와 동료들이 만들었습니다. 섹션 정답은 SALAMI(Smith 외, 2011), 박 정답은 GTZAN-Rhythm(Marchand, Peeters, 2015)을 <a href="https://github.com/CPJKU/beat_this_annotations">beat_this_annotations</a>에 실린 대로 썼습니다. 이 페이지에는 곡의 소리가 들어 있지 않고 측정값만 있습니다.</p>
+</footer>
+
+</div>
+<script src="../../how/how.js" data-data="../../how/data.json" data-yt-steady="i-JtLI4Zs5c" data-yt-long="H7yZZWjGaBI" data-yt-odd="hA_MqPRvsJc" defer></script>
+</body>
+</html>

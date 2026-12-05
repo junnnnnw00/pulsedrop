@@ -11,7 +11,7 @@ rmSync('dist-site', { recursive: true, force: true });
 cpSync('site', 'dist-site', { recursive: true });
 cpSync('dist', 'dist-site/app', { recursive: true });
 
-for (const f of ['index.html', 'ko/index.html']) {
+for (const f of ['index.html', 'ko/index.html', 'how/index.html', 'ko/how/index.html']) {
   const p = `dist-site/${f}`;
   writeFileSync(p, readFileSync(p, 'utf8').replaceAll('{{VERSION}}', version).replaceAll('{{DATE}}', date));
 }
@@ -20,6 +20,8 @@ const pages = [
   { loc: '', alt: true, priority: '1.0' },
   { loc: 'ko/', alt: true, priority: '0.9' },
   { loc: 'app/', priority: '0.8' },
+  { loc: 'how/', priority: '0.7' },
+  { loc: 'ko/how/', priority: '0.6' },
 ];
 const alt = `
     <xhtml:link rel="alternate" hreflang="en" href="${BASE}"/>

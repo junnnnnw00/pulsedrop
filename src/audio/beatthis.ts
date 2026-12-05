@@ -51,18 +51,26 @@ export function resampleTo22k(x: Float32Array, sr: number): Float32Array {
   const cutoff = Math.min(1, ratio) * 0.94; // relative to the input Nyquist
   const half = 16; // taps each side, in input samples at cutoff 1
   const width = half / cutoff;
+  // The kernel (sinc × Hann) from a table, 512 steps per input sample with linear interpolation: computing a
+  // sine and a cosine for every tap made this the slowest step of analysing a song in the browser.
+  const STEPS = 512;
+  const table = new Float32Array(Math.ceil(width * STEPS) + 2);
+  for (let j = 0; j < table.length; j++) {
+    const u = j / STEPS; // distance in input samples
+    if (u >= width) break;
+    const d = u * cutoff;
+    table[j] = (d === 0 ? 1 : Math.sin(Math.PI * d) / (Math.PI * d)) * (0.5 + 0.5 * Math.cos((Math.PI * u) / width)) * cutoff;
+  }
   for (let i = 0; i < n; i++) {
     const c = i / ratio;
-    const k0 = Math.ceil(c - width), k1 = Math.floor(c + width);
+    const k0 = Math.max(0, Math.ceil(c - width)), k1 = Math.min(x.length - 1, Math.floor(c + width));
     let s = 0;
     for (let k = k0; k <= k1; k++) {
-      if (k < 0 || k >= x.length) continue;
-      const d = (k - c) * cutoff;
-      const sinc = d === 0 ? 1 : Math.sin(Math.PI * d) / (Math.PI * d);
-      const w = 0.5 + 0.5 * Math.cos((Math.PI * (k - c)) / width); // Hann
-      s += x[k] * sinc * w;
+      const p = Math.abs(k - c) * STEPS;
+      const j = p | 0;
+      s += x[k] * (table[j] + (table[j + 1] - table[j]) * (p - j));
     }
-    y[i] = s * cutoff;
+    y[i] = s;
   }
   return y;
 }

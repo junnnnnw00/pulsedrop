@@ -45,7 +45,7 @@ Pulsedrop keeps the presets exactly as their authors wrote them and adds a beat 
 - **A beat tracker that predicts.** Onset autocorrelation with a tempo prior, comb-filter phase and a PLL beat clock that compensates for its own analysis delay. Downbeats come from chroma changes and kick evidence. Drops are caught within about 20 ms.
 - **It counts in more than four.** The bar length is estimated, not assumed: 3/4, 5/4, 6/4, 7/4 and asymmetric meters such as 5/8, 7/8 (2+2+3 or 3+2+2), 9/8, 11/8. The beat LEDs show as many beats as the bar has, and a section that changes meter gets its own count.
 - **It hears the form.** Sections are found bar by bar, and a section that comes back is recognized as the same one (A B A B C B). When the chorus returns, so does the scene it had.
-- **Scenes that fit the song.** Every preset was rendered headlessly and measured for motion, brightness, saturation, detail, beat response and hue. The director scores presets against the music's energy and brightness, switches on phrase and section boundaries, and hard-cuts on drops.
+- **Scenes that fit the song.** Every preset was rendered headlessly and measured for motion, brightness, saturation, detail, beat response and hue. The director scores presets against the music's intensity and brightness, switches on phrase and section boundaries, and hard-cuts on drops. Intensity is read from what the music is made of (how hard the drums hit, how full the spectrum is, how bright it is) and not from volume: every modern recording is mastered loud, and a quiet ballad should not get frantic scenes.
 - **No hitches.** The next preset's shaders compile in the background (`KHR_parallel_shader_compile`) and are committed on the downbeat. A per-frame canvas copy and a GPU program leak in the engine are patched out, and resolution adapts to hold the frame rate.
 - **Milkdrop's own audio variables, sharper.** `bass/mid/treb` keep Milkdrop's scale (≈1.0 on average), so presets behave as authored. The *beat boost* slider adds zoom, rotation and warp pulses on top; at 0% you get stock Milkdrop.
 - **System audio without a share dialog.** In the desktop apps: a Core Audio process tap on macOS 14.2+, WASAPI loopback on Windows. In the browser: screen-share audio (Chrome/Edge).
@@ -125,6 +125,8 @@ Milkdrop's layout, plus Winamp's transport.
 ---
 
 ## How it works
+
+There is an illustrated version of this section, with interactive figures drawn from measured data and scores against human annotations: **[How Pulsedrop hears a song](https://junnnnnw00.github.io/pulsedrop/how/)** ([한국어](https://junnnnnw00.github.io/pulsedrop/ko/how/)).
 
 ```mermaid
 flowchart LR

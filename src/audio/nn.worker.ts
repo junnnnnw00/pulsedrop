@@ -3,8 +3,10 @@
 //   init    → loads onnxruntime (WebAssembly, one thread) and the models handed over as bytes
 //   pcm     → streaming: Beat This! Live, one activation pair back per 20 ms frame
 //   analyze → whole track: Beat This! small, beats and downbeats back
+//   track   → whole track: beats, then tempo map, meter, bars and sections (offline.ts) back
 import * as ort from 'onnxruntime-web/wasm';
 import { loadBeatThis, beatThis, type BeatThisModel } from './beatthis';
+import { analyzeTrack } from './offline';
 import { BeatThisLive, type LiveModelMeta } from './beatlive';
 
 let offline: BeatThisModel | null = null;
@@ -13,8 +15,15 @@ let liveMeta: LiveModelMeta | null = null;
 let live: BeatThisLive | null = null;
 const post = (m: any, transfer: Transferable[] = []) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(m, transfer);
 
-self.onmessage = async (e: MessageEvent) => {
+// whole-track jobs run one after the other (two of them would share one model session)
+let jobs: Promise<unknown> = Promise.resolve();
+self.onmessage = (e: MessageEvent) => {
   const m = e.data;
+  if (m.type === 'track' || m.type === 'analyze') jobs = jobs.then(() => handle(m));
+  else handle(m);
+};
+
+async function handle(m: any) {
   try {
     if (m.type === 'init') {
       ort.env.wasm.wasmBinary = m.wasm;
@@ -41,12 +50,18 @@ self.onmessage = async (e: MessageEvent) => {
       live?.push(m.data);
     } else if (m.type === 'stop') {
       live = null;
+    } else if (m.type === 'track') {
+      // the whole analysis of a song, off the page's thread: beats from the model, then tempo, bars and sections
+      const learned = offline ? await beatThis(offline, m.mono, m.sampleRate, (p) => post({ type: 'progress', id: m.id, p: 0.6 * p })) : undefined;
+      const { grid: _grid, ...data } = await analyzeTrack(m.mono, m.sampleRate, (p) => post({ type: 'progress', id: m.id, p: learned ? 0.6 + 0.4 * p : p }), learned);
+      post({ type: 'track', id: m.id, data, mono: m.mono }, [m.mono.buffer]);
     } else if (m.type === 'analyze') {
       if (!offline) throw new Error('offline model not loaded');
       const r = await beatThis(offline, m.mono, m.sampleRate, (p) => post({ type: 'progress', id: m.id, p }));
-      post({ type: 'beats', id: m.id, beats: r.beats, downbeats: r.downbeats, beatAct: r.beatAct, downAct: r.downAct }, [r.beats.buffer, r.downbeats.buffer, r.beatAct.buffer, r.downAct.buffer]);
+      // the samples go back to the page with the result (they were handed over, not copied)
+      post({ type: 'beats', id: m.id, beats: r.beats, downbeats: r.downbeats, beatAct: r.beatAct, downAct: r.downAct, mono: m.mono }, [r.beats.buffer, r.downbeats.buffer, r.beatAct.buffer, r.downAct.buffer, m.mono.buffer]);
     }
   } catch (err: any) {
     post({ type: 'error', id: m.id, message: String(err?.message ?? err) });
   }
-};
+}

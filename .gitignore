@@ -7,3 +7,4 @@ release/
 *.log
 public/ort/
 dist-site
+eval-data/

@@ -27,7 +27,14 @@ export function estimateTempo(
   start: number,
   hopSec: number,
   priorBpm = 120,
-  priorWidthOct = 0.9
+  priorWidthOct = 0.9,
+  /**
+   * The input is a learned beat activation: a train of peaks on the beats a listener taps. Its period is
+   * then the shortest lag at which the train matches itself, with no prior towards 120 BPM. (The prior and
+   * the harmonic terms are for onset strength, where every subdivision has a peak and the level has to be
+   * guessed; applied to a model's beats they counted a 71 BPM song at 143.)
+   */
+  pulseTrain = false
 ): TempoEstimate {
   // odf is a ring buffer; `start` = index of oldest sample; analyse `len` samples
   const n = len;
@@ -72,7 +79,7 @@ export function estimateTempo(
     const prior = Math.exp(-0.5 * oct * oct);
     const pk = (l: number) => Math.max(ac[l - 1] || 0, ac[l] || 0, ac[l + 1] || 0);
     const harm = ac[lag] + 0.5 * pk(2 * lag) + 0.25 * pk(Math.round(lag / 2));
-    const s = Math.max(0, harm) * (0.35 + 0.65 * prior);
+    const s = pulseTrain ? Math.max(0, ac[lag]) : Math.max(0, harm) * (0.35 + 0.65 * prior);
     scores[lag] = s;
     sMean += s;
     sCount++;
@@ -82,6 +89,16 @@ export function estimateTempo(
     }
   }
   if (bestLag === 0 || best <= 0) return { bpm: 0, periodHops: 0, confidence: 0, best: 0, scoreAt: () => 0 };
+  if (pulseTrain) {
+    // every multiple of the period matches as well as the period itself: take the first peak that is nearly as high
+    for (let lag = minLag + 1; lag < bestLag; lag++) {
+      if (scores[lag] >= 0.8 * best && scores[lag] >= scores[lag - 1] && scores[lag] >= scores[lag + 1]) {
+        bestLag = lag;
+        best = scores[lag];
+        break;
+      }
+    }
+  }
   sMean /= sCount;
   // parabolic refinement
   const a = scores[bestLag - 1] || 0, b = scores[bestLag], c = scores[bestLag + 1] || 0;
@@ -97,6 +114,8 @@ export function estimateTempo(
 }
 
 const SLOT_RING = 192;
+
+const HIST = 512; // beats remembered (several minutes)
 
 export class LiveBeatTracker {
   private hopSec: number;
@@ -143,6 +162,17 @@ export class LiveBeatTracker {
   private lastBeatTime = -1e9;
 
   onBeat?: (index: number, time: number, isDownbeat: boolean) => void;
+
+  // the beats this clock gave out, to compare with a later, better reading of the same audio (see guide())
+  private histT = new Float64Array(HIST);
+  private histDown = new Uint8Array(HIST);
+  private histN = 0;
+  /** tempo level a whole-song reading of what was heard settled on, and until when that is believed */
+  private guideBpm = 0;
+  private guideUntil = -1e9;
+  private guideBar = false; // the bar line was checked too
+  /** how many times a guide corrected the level, the half-beat phase and the bar line (for tests and logs) */
+  guided = { level: 0, phase: 0, bar: 0 };
 
   constructor(hopSec: number, seconds = 8) {
     this.hopSec = hopSec;
@@ -217,9 +247,133 @@ export class LiveBeatTracker {
       if (beatTime > this.lastBeatTime + 0.3 * this.period) {
         this.lastBeatTime = beatTime;
         this.beatCount++;
+        const r = this.histN++ % HIST;
+        this.histT[r] = beatTime;
+        this.histDown[r] = ph.barBeat === 0 ? 1 : 0;
         this.onBeat?.(this.beatCount, beatTime, ph.barBeat === 0);
       }
     }
+  }
+
+  /**
+   * A better reading of the audio heard so far has arrived: the whole-song model run over everything since the
+   * song began (it sees what follows each moment, which this clock cannot). It ends some seconds in the past,
+   * so it cannot say where the next beat is; it can say whether the beats this clock gave out over the same
+   * stretch were at the right level, on the beat and not between beats, and counted from the right bar line.
+   * `beats` are on this clock's time, `pos` is each beat's place in its bar (0 = first), `perBar` the bar length.
+   */
+  guide(beats: ArrayLike<number>, pos: ArrayLike<number>, perBar: ArrayLike<number>) {
+    const nb = beats.length;
+    if (nb < 12 || this.bpm <= 0 || this.histN < 12) return;
+    // the last seconds of an analysis have nothing after them to lean on: leave them out
+    const t1 = beats[nb - 1] - 2, t0 = t1 - 24;
+    const g: number[] = [];
+    for (let i = 0; i < nb; i++) if (beats[i] >= t0 && beats[i] <= t1) g.push(i);
+    const mine: number[] = []; // history slots, oldest first
+    for (let k = Math.max(0, this.histN - HIST); k < this.histN; k++) if (this.histT[k % HIST] >= t0 && this.histT[k % HIST] <= t1) mine.push(k);
+    if (g.length < 8 || mine.length < 6) return;
+    const median = (a: number[]) => a.slice().sort((x, y) => x - y)[a.length >> 1];
+    const gP = median(g.slice(1).map((i, k) => beats[i] - beats[g[k]]));
+    const mP = median(mine.slice(1).map((k, q) => this.histT[k % HIST] - this.histT[mine[q] % HIST]));
+    // this clock has moved on since (a tempo change, a re-base): what it did then says nothing about now
+    if (!(gP > 0.2 && gP < 2) || Math.abs(mP / this.period - 1) > 0.08) return;
+    const nearest = (t: number) => {
+      let lo = 0, hi = nb - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (beats[mid] < t) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo > 0 && t - beats[lo - 1] < beats[lo] - t ? lo - 1 : lo;
+    };
+    const ratio = mP / gP;
+    const resetBars = () => {
+      this.guideBar = false;
+      this.slots.n = 0;
+      this.ternary = 1;
+      this.compound = false;
+      this.barAnchor = NaN;
+      this.layout = { h: 8, offset: 0, accent: new Float32Array(8), beats: [0, 2, 4, 6] };
+    };
+    if (Math.abs(ratio - 0.5) < 0.06) {
+      // twice too fast: every other beat of ours is a beat. Which ones?
+      let even = 0, odd = 0;
+      for (const k of mine) {
+        const t = this.histT[k % HIST];
+        const d = Math.abs(t - beats[nearest(t)]);
+        const q = Math.round((t - this.anchor) / this.period);
+        if (d < 0.2 * gP) q & 1 ? odd++ : even++;
+      }
+      if (odd > even) this.anchor += this.period;
+      this.period *= 2;
+      this.bpm /= 2;
+      this.levelLock = 0;
+      this.octaveDisagree = 0;
+      resetBars();
+      this.guided.level++;
+    } else if (Math.abs(ratio - 2) < 0.24) {
+      // half speed: there is a beat between each two of ours
+      this.period /= 2;
+      this.bpm *= 2;
+      this.octaveDisagree = 0;
+      resetBars();
+      this.guided.level++;
+    } else if (Math.abs(ratio - 1) < 0.06) {
+      // right level. On the beats, or halfway between them?
+      const off = median(mine.map((k) => {
+        const t = this.histT[k % HIST];
+        return (t - beats[nearest(t)]) / gP;
+      }).map(Math.abs));
+      if (off > 0.3) {
+        this.anchor += this.period / 2;
+        resetBars();
+        this.guided.phase++;
+      } else {
+        // …and counted from the right bar line? Where in the guide's bars did our first beats fall
+        const L = median(g.map((i) => perBar[i]));
+        const votes = new Array(Math.max(1, L)).fill(0);
+        let downs = 0;
+        for (const k of mine) {
+          if (!this.histDown[k % HIST]) continue;
+          const i = nearest(this.histT[k % HIST]);
+          if (perBar[i] !== L || Math.abs(this.histT[k % HIST] - beats[i]) > 0.2 * gP) continue;
+          votes[pos[i] % L]++;
+          downs++;
+        }
+        const best = votes.indexOf(Math.max(...votes));
+        this.guideBar = downs >= 3 && votes[best] >= 0.6 * downs;
+        const even = this.layout.beats.length === L && this.layout.beats.every((b, q) => b === (q * this.layout.h) / L);
+        // only for bars of equal beats (3/4, 4/4, 6/8 …); 7/8 and its kind keep the bar line this clock found
+        const wrongLength = this.layout.beats.length !== L && L >= 2 && L <= 7 && this.layout.h % 2 === 0;
+        if ((even && downs >= 3 && best !== 0 && votes[best] >= 0.6 * downs) || wrongLength) {
+          // the newest beat of ours that the guide calls a first beat, counted forward to today
+          let from = -1;
+          for (let q = mine.length - 1; q >= 0 && from < 0; q--) {
+            const i = nearest(this.histT[mine[q] % HIST]);
+            if (pos[i] === 0 && perBar[i] === L && Math.abs(this.histT[mine[q] % HIST] - beats[i]) < 0.2 * gP) from = mine[q];
+          }
+          if (from >= 0) {
+            const last = this.histN - 1;
+            const k = last - ((last - from) % L);
+            if (wrongLength) this.layout = { h: 2 * L, offset: 0, accent: new Float32Array(2 * L), beats: Array.from({ length: L }, (_, q) => 2 * q) };
+            this.barAnchor = this.histT[k % HIST];
+            this.pendingOffCount = 0;
+            this.pendingOff = -1;
+            this.pendingHCount = 0;
+            this.guided.bar++;
+            this.guideBar = true;
+          }
+        }
+      }
+    } else return; // some other tempo: not the same music any more
+    // hold what was just checked until the next reading can be expected
+    this.guideBpm = this.bpm;
+    this.guideUntil = this.now + 50;
+  }
+
+  /** true while a guide's reading of level and bar line is recent enough to be held */
+  private get held() {
+    return this.now < this.guideUntil && this.guideBpm > 0 && Math.abs(this.bpm / this.guideBpm - 1) < 0.08;
   }
 
   private ringSlots(count: number): { f: SlotFeatures; t0: number } {
@@ -278,7 +432,7 @@ export class LiveBeatTracker {
    * the pulse itself (a fast waltz, drum'n'bass), tap at twice the rate.
    */
   private checkLevel(f: SlotFeatures) {
-    if (this.learned || this.bpm <= 0 || this.bpm >= 82) {
+    if (this.learned || this.held || this.bpm <= 0 || this.bpm >= 82) {
       this.doubleCount = 0;
       return;
     }
@@ -314,7 +468,8 @@ export class LiveBeatTracker {
       this.meterConfidence += 0.3 * ((est.h === h ? est.confidence : 0) - this.meterConfidence);
       // unusual meters need more evidence, for longer, than a switch between 3 and 4
       const common = est.h === 8 || est.h === 6 || est.h === 3;
-      if (est.h !== h && est.confidence > (common ? 0.35 : 0.6)) {
+      if (this.held && this.guideBar && est.h !== h) this.pendingHCount = 0;
+      else if (est.h !== h && est.confidence > (common ? 0.35 : 0.6)) {
         if (est.h === this.pendingH) this.pendingHCount++;
         else {
           this.pendingH = est.h;
@@ -350,7 +505,7 @@ export class LiveBeatTracker {
         this.pendingOffCount = Math.max(1, this.pendingOffCount > 50 ? this.pendingOffCount : 1);
       }
       // hysteresis: move the bar line only when the new position keeps winning
-      if (Number.isNaN(this.barAnchor) || this.pendingOffCount >= 3) {
+      if (Number.isNaN(this.barAnchor) || (this.pendingOffCount >= 3 && !(this.held && this.guideBar))) {
         this.barAnchor = barTime;
         this.layout = { ...lay, offset: 0 };
         this.pendingOffCount = 0;
@@ -361,7 +516,7 @@ export class LiveBeatTracker {
 
   private reestimate() {
     const start = (this.idx - this.filled + this.len) % this.len;
-    const est = estimateTempo(this.odf, this.filled, start, this.hopSec);
+    const est = estimateTempo(this.odf, this.filled, start, this.hopSec, 120, 0.9, this.learned);
     if (est.bpm <= 0) {
       this.confidence *= 0.85;
       return;
@@ -378,9 +533,13 @@ export class LiveBeatTracker {
       for (const f of [2, 0.5, 1.5, 2 / 3]) {
         if (Math.abs(bpm * f - this.bpm) / this.bpm < 0.04) {
           snapped = true;
-          const closer = Math.abs(Math.log2(bpm / 120)) < Math.abs(Math.log2(this.bpm / 120));
+          // with a learned pulse, the level the model keeps reporting wins; otherwise the one nearer 120 BPM
+          const closer = this.learned || Math.abs(Math.log2(bpm / 120)) < Math.abs(Math.log2(this.bpm / 120));
           this.octaveDisagree = closer ? this.octaveDisagree + 1 : 0;
-          if (this.octaveDisagree >= 10) {
+          // A model half-marks the eighths for a few bars now and then (a busy fill, a strummed passage): going
+          // up a level takes about 15 s of it, coming back down 6 s. Onset strength switches in 2.5 s.
+          if (this.held) this.octaveDisagree = 0; // the level was checked against the whole song so far
+          if (this.octaveDisagree >= (this.learned ? (bpm > this.bpm ? 60 : 24) : 10)) {
             this.octaveDisagree = 0;
             this.bpm = bpm;
             this.confidence *= 0.5; // forces a re-base below

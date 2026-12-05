@@ -24,8 +24,8 @@ async function meterCase(name: string, groups: number[], unitBpm: number, expect
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name.padEnd(26)} offline ${an.meter.padEnd(5)} conf ${an.meterConfidence.toFixed(2)} bpm ${an.bpm.toFixed(0).padStart(3)} downbeats ${(downOk * 100).toFixed(0).padStart(3)}% beats ${(beatOk * 100).toFixed(0).padStart(3)}% count ${an.grid.phaseAt(30).beatsPerBar} | live ${liveOk ? 'ok  ' : 'MISS'} ${a.tracker.meter.padEnd(5)} bpm ${a.tracker.bpm.toFixed(0).padStart(3)} downbeats ${(liveDown * 100).toFixed(0).padStart(3)}% count ${lf.beatsPerBar}`);
 }
 
-async function formCase(name: string, form: string, groups: number[], unitBpm: number) {
-  const parts: Part[] = form.split('').map((label) => ({ bars: 8, groups, unitBpm, label }));
+async function formCase(name: string, form: string, groups: number[], unitBpm: number, levels?: number[], bars = 8, knownGap = false) {
+  const parts: Part[] = form.split('').map((label, i) => ({ bars, groups, unitBpm, label, level: levels?.[i] }));
   const s = synthForm(parts);
   const an = await analyzeTrack(s.x, s.sr);
   const est = an.sections.map((x) => x.t0).slice(1);
@@ -41,8 +41,9 @@ async function formCase(name: string, form: string, groups: number[], unitBpm: n
     if ((s.labels[i] === s.labels[j]) === (lab(mids[i]) === lab(mids[j]))) agree++;
   }
   const ok = P >= 0.8 && R >= 0.8 && agree / pairs >= 0.85;
-  if (!ok) fails++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name.padEnd(26)} true ${form.split('').join(' ')} | est ${an.sections.map((x) => x.label).join(' ')} | boundaries P ${(P * 100).toFixed(0)}% R ${(R * 100).toFixed(0)}% | label pairs ${((agree / pairs) * 100).toFixed(0)}% | roles ${an.sections.map((x) => x.role).join(',')}`);
+  // a known gap is reported and does not fail the run; it starts failing the day it passes without being unmarked
+  if (ok === knownGap) fails++;
+  console.log(`${ok ? (knownGap ? 'FAIL (passes now: unmark it)' : 'ok  ') : knownGap ? 'gap ' : 'FAIL'} ${name.padEnd(26)} true ${form.split('').join(' ')} | est ${an.sections.map((x) => x.label).join(' ')} | boundaries P ${(P * 100).toFixed(0)}% R ${(R * 100).toFixed(0)}% | label pairs ${((agree / pairs) * 100).toFixed(0)}% | roles ${an.sections.map((x) => x.role).join(',')}`);
 }
 
 async function changeCase() {
@@ -91,6 +92,13 @@ async function tempoCase() {
   await formCase('verse/chorus', 'AABABCBB', [1, 1, 1, 1], 124);
   await formCase('verse/chorus 3/4', 'ABABCB', [1, 1, 1], 140);
   await formCase('rondo', 'ABACABA', [1, 1, 1, 1], 110);
+  // the same band at the same level: only the chords say which part this is. Half of these boundaries are
+  // still missed (the letters come out right): a known gap.
+  await formCase('same sound, other chords', 'ADADCAD', [1, 1, 1, 1], 118, [0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7], 8, true);
+  // the last chorus is played harder: still the chorus
+  await formCase('last chorus louder', 'ABABCB', [1, 1, 1, 1], 126, [0.7, 0.6, 0.7, 0.6, 0.45, 1]);
+  // long parts (16 bars), as in most songs
+  await formCase('16-bar parts', 'ABABCB', [1, 1, 1, 1], 132, undefined, 16);
   await changeCase();
   console.log(fails ? `\n${fails} failing` : '\nall passed');
 })();

@@ -236,3 +236,30 @@ export class MilkdropLevels {
     }
   }
 }
+
+/** how far the strongest band stands above the average band (log energies): low when the spectrum is full */
+export function bandPeak(logBands: Float32Array) {
+  let mx = -1e9, mean = 0;
+  for (let i = 0; i < logBands.length; i++) {
+    mean += logBands[i];
+    if (logBands[i] > mx) mx = logBands[i];
+  }
+  return mx - mean / logBands.length;
+}
+
+/**
+ * How intense music is, 0 (a solo piano, a string quartet) to 1 (disco, thrash metal), from what it is made of
+ * and not from how loud it is: a quiet song is mastered as loud as any other, so level says nothing.
+ *   drums: strength of onsets, and of those in the top band (snare, hats)
+ *   full:  a spectrum filled from bottom to top (distorted guitars, a dense mix) against a few clear partials
+ *   bright: spectral centroid
+ * The ranges are what ten genres measure on GTZAN (scripts/eval-real.ts mood): jazz and classical come out
+ * lowest, then blues and rock, then pop, hip-hop, metal and disco.
+ */
+export function arousal(odf: number, high: number, peak: number, centroidHz: number) {
+  const c01 = (v: number) => Math.max(0, Math.min(1, v));
+  const drums = 0.5 * c01((odf - 0.004) / 0.014) + 0.5 * c01(high / 0.012);
+  const full = c01((2.1 - peak) / 1.0);
+  const bright = c01((Math.log2(Math.max(50, centroidHz)) - 9.9) / 1.6);
+  return { drums, full, bright, value: 0.4 * drums + 0.35 * full + 0.25 * bright };
+}

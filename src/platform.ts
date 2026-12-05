@@ -31,6 +31,11 @@ export interface NativeBridge {
   openText(): Promise<{ path: string; text: string } | null>;
   /** save dialog + write; returns the path or null when cancelled */
   saveBytes(defaultName: string, bytes: Uint8Array): Promise<string | null>;
+  /** video export straight to disk: save dialog, then the file is written piece by piece. null when cancelled */
+  exportOpen(defaultName: string): Promise<string | null>;
+  exportWrite(position: number, bytes: Uint8Array): Promise<void>;
+  /** keep = false deletes what was written */
+  exportClose(keep: boolean): Promise<void>;
   /** system audio (Core Audio tap). Chunks are de-interleaved stereo. Rejects with PERMISSION / OS_TOO_OLD / CAPTURE_FAILED… */
   startSystemAudio(onChunk: (l: Float32Array, r: Float32Array) => void, onEnd: (reason: string) => void): Promise<{ sampleRate: number }>;
   stopSystemAudio(): Promise<void>;
@@ -60,6 +65,9 @@ function tauriBridge(): NativeBridge {
     saveText: (name, text) => invoke('save_text', { name, text }),
     openText: () => invoke('open_text'),
     saveBytes: (name, bytes) => invoke('save_bytes', bytes, { headers: { 'x-name': encodeURIComponent(name) } }),
+    exportOpen: (name) => invoke('export_open', { name }),
+    exportWrite: (position, bytes) => invoke('export_write', bytes, { headers: { 'x-pos': String(position) } }),
+    exportClose: (keep) => invoke('export_close', { keep }),
     async startSystemAudio(onChunk, onEnd) {
       const ch = new Channel<ArrayBuffer>();
       ch.onmessage = (buf) => {

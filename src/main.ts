@@ -5,7 +5,11 @@ import { Engine } from './engine/engine';
 import { LiveAudio } from './audio/live';
 import { NUM_LOG_BANDS } from './audio/features';
 import type { LevelsMode, MusicFrame } from './audio/music';
-import { exportVideo, type ExportOptions } from './export/exporter';
+import { exportVideo, estimateExport, type ExportOptions } from './export/exporter';
+import { KnownTrack } from './audio/known';
+import { withGrid, type TrackAnalysis } from './audio/offline';
+import { HeardSession } from './audio/heard';
+import { loadHeard, saveHeard } from './store';
 import { Playlist, displayName, fmtTime, mimeFor, AUDIO_EXT, type Track } from './player/playlist';
 import { TouchInput } from './engine/touch';
 import { native, isApp, isMacApp, isWinApp, type NowPlaying } from './platform';
@@ -240,8 +244,24 @@ function loop(now: number) {
   let events: any[] = [];
   if (live.analyzer) {
     const t = live.visualTime(S.syncMs / 1000);
+    const fileK = live.kind === 'file' && live.media ? known : null;
+    // a file that was analysed ahead: its own beats, bars and sections instead of what is guessed while it plays
+    if (fileK) fileK.sync(live.visualTime(0) - live.autoOffset, live.media!.currentTime, live.media!.paused);
+    // …or a song that was heard before (Spotify, Apple Music, any player): the analysis kept from last time
+    const k = fileK ?? (live.kind !== 'file' ? heard.frame(live.visualTime(0) - live.autoOffset) : null);
+    if (k) {
+      if (live.analyzer.beatSource !== k) live.analyzer.beatSource = k;
+    } else if (live.analyzer.beatSource !== live.analyzer.tracker) live.analyzer.beatSource = live.analyzer.tracker;
     frame = live.analyzer.frameAt(t, S.levels, mf);
     events = live.analyzer.drainEvents();
+    // no player to say so: a song that the analyzer heard begin starts a new recording
+    if (live.kind !== 'file' && !npKey && events.some((e) => e.type === 'song')) heard.song(null);
+    if (k) {
+      // the live analyzer's guesses about sections are not needed; a new song is still a new song
+      events = events.filter((e) => e.type === 'song' && (!fileK || live.media!.currentTime < 3)).concat(k.events(t));
+      frame.section = k.section()?.label ?? '';
+      if (k.silent) frame.silence = true;
+    }
     for (const ev of events) eventLog.push(`${ev.type}@${ev.t.toFixed(2)}`);
     const gain = live.waveform();
     engine.setWaveform(live.waveL, live.waveR, gain);
@@ -356,6 +376,70 @@ function sourceStarted() {
 // ================================================================ player (Winamp-style playlist)
 const pl = new Playlist();
 let lastFile: File | null = null;
+
+// ---- songs analysed ahead: the one playing, then the one that comes next
+/** the analysis of the file that is playing, once it is ready */
+let known: KnownTrack | null = null;
+// music that is only heard: recorded, read again by the whole-song model, remembered (see audio/heard.ts)
+const heard = new HeardSession({
+  analyse: async (mono, sr) => (S.beats !== 'model' || nnState !== 'ready' || exporting ? null : (await nn.track(mono, sr)).analysis),
+  load: loadHeard,
+  save: saveHeard,
+  revive: withGrid,
+  strip: ({ grid: _grid, ...d }) => d,
+});
+const analyses = new Map<string, Promise<TrackAnalysis | null>>();
+const AHEAD_MAX_SEC = 30 * 60; // longer files are followed live (a decoded hour does not fit in memory)
+let aheadBusy: Promise<unknown> = Promise.resolve();
+function analyseAhead(tr: Track): Promise<TrackAnalysis | null> {
+  let p = analyses.get(tr.id);
+  if (p) return p;
+  // one at a time, in the order asked
+  p = aheadBusy.then(async () => {
+    if (S.beats !== 'model' || nnState !== 'ready' || exporting) return null;
+    if (tr.duration > AHEAD_MAX_SEC) return null;
+    const f = await pl.load(tr);
+    const ac = new OfflineAudioContext(2, 1, 44100);
+    const audio = await ac.decodeAudioData(await f.arrayBuffer());
+    if (audio.duration > AHEAD_MAX_SEC) return null;
+    const L = audio.getChannelData(0), R = audio.numberOfChannels > 1 ? audio.getChannelData(1) : L;
+    const mono = new Float32Array(L.length);
+    // in pieces, so the picture does not miss a frame over it
+    for (let a = 0; a < L.length; a += 1 << 19) {
+      const b = Math.min(L.length, a + (1 << 19));
+      for (let i = a; i < b; i++) mono[i] = 0.5 * (L[i] + R[i]);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    return (await nn.track(mono, audio.sampleRate)).analysis;
+  }).catch((e) => {
+    console.warn('analysis ahead failed:', e);
+    return null;
+  });
+  aheadBusy = p;
+  analyses.set(tr.id, p);
+  // a "not now" (model still loading, export running) may be asked again later
+  p.then((a) => {
+    if (!a && analyses.get(tr.id) === p) analyses.delete(tr.id);
+  });
+  if (analyses.size > 60) analyses.delete(analyses.keys().next().value!);
+  return p;
+}
+function useAnalysisOf(tr: Track) {
+  known = null;
+  applyBeatEngine();
+  analyseAhead(tr).then((a) => {
+    if (pl.track !== tr || live.kind !== 'file') return;
+    if (a) {
+      known = new KnownTrack(a);
+      applyBeatEngine();
+    }
+    // …and the song after this one, while this one plays
+    const save = pl.current;
+    const nx = pl.nextIndex(true);
+    pl.current = save;
+    if (nx >= 0 && pl.tracks[nx] && pl.tracks[nx] !== tr) analyseAhead(pl.tracks[nx]);
+  });
+}
 let playToken = 0;
 async function playIndex(i: number) {
   const t = pl.tracks[i];
@@ -366,7 +450,9 @@ async function playIndex(i: number) {
     const f = await pl.load(t);
     if (token !== playToken) return; // a newer request won
     lastFile = f;
+    known = null;
     await live.startFile(f, displayName(t));
+    useAnalysisOf(t);
     live.volume = S.volume;
     sourceStarted();
     if ('mediaSession' in navigator) {
@@ -482,6 +568,8 @@ async function pollNowPlaying() {
     const changed = k !== npKey;
     np = cur;
     npKey = k;
+    if (changed) heard.song(cur ? { title: cur.title, artist: cur.artist, duration: cur.duration } : null, cur ? cur.position : NaN);
+    else if (cur) heard.position(cur.position, cur.state === 'playing');
     if (changed) {
       if (cur && key) live.analyzer?.newSong();
       if (cur && key) engine.songTitle(`${cur.artist ? cur.artist + ' - ' : ''}${cur.title}`);
@@ -1252,12 +1340,63 @@ function prepExport() {
   $('exRun').hidden = true;
   $('exDone').hidden = true;
   if (!exFile && lastFile) setExportFile(lastFile);
-  $('exDiskRow').hidden = !(window as any).showSaveFilePicker;
+  $('exDiskRow').hidden = !canExportToDisk;
+  exportNote();
+}
+// ---- long songs: an export holds the whole song decoded, and the video too unless it is written to disk
+const canExportToDisk = !!native || !!(window as any).showSaveFilePicker;
+const BIG_FILE = 1e9; // a video above this is written to disk while rendering, when that is possible
+let exDuration = 0; // seconds, 0 = not known yet
+const gb = (b: number) => (b >= 0.95e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6 / 10) * 10} MB`);
+function exportToDisk() {
+  if (!canExportToDisk) return false;
+  return S.ex.disk || (exDuration > 0 && estimateExport(exDuration, { ...exportSize(), fps: +S.ex.fps, quality: S.ex.quality as any }, true).file > BIG_FILE);
+}
+function exportNote() {
+  const note = $('exNote');
+  const disk = $<HTMLInputElement>('exDisk');
+  if (!exFile || !exDuration) {
+    note.hidden = true;
+    disk.disabled = false;
+    disk.checked = S.ex.disk;
+    return;
+  }
+  const toDisk = exportToDisk();
+  const e = estimateExport(exDuration, { ...exportSize(), fps: +S.ex.fps, quality: S.ex.quality as any }, toDisk);
+  const forced = toDisk && !S.ex.disk;
+  disk.checked = toDisk;
+  disk.disabled = forced;
+  const big = e.file > BIG_FILE || e.memory > 1.5e9;
+  note.hidden = !big;
+  if (!big) return;
+  const a = { len: fmt(exDuration), file: gb(e.file), mem: gb(e.memory) };
+  note.textContent = toDisk
+    ? t('긴 곡이에요 ({len}). 영상은 약 {file}이고, 만드는 동안 메모리를 약 {mem} 써요. 저장 위치를 먼저 고르고 디스크에 바로 기록해요.', a)
+    : t('긴 곡이에요 ({len}). 영상 약 {file}를 메모리에 담아 두어서, 만드는 동안 메모리를 약 {mem} 써요. 해상도나 비트레이트를 낮추거나 곡을 나눠 보세요.', a);
 }
 function setExportFile(f: File) {
   exFile = f;
   $('exFileName').textContent = f.name;
   $<HTMLButtonElement>('exGo').disabled = false;
+  // length from the file's header, without decoding it
+  exDuration = 0;
+  exportNote();
+  const probe = new Audio();
+  const url = URL.createObjectURL(f);
+  const done = () => {
+    URL.revokeObjectURL(url);
+    probe.removeAttribute('src');
+  };
+  probe.preload = 'metadata';
+  probe.onloadedmetadata = () => {
+    if (exFile === f && isFinite(probe.duration)) {
+      exDuration = probe.duration;
+      exportNote();
+    }
+    done();
+  };
+  probe.onerror = done;
+  probe.src = url;
 }
 $('exFile').addEventListener('change', (e) => {
   const f = (e.target as HTMLInputElement).files?.[0];
@@ -1267,9 +1406,9 @@ const exDrop = $('exDrop');
 exDrop.addEventListener('dragover', () => exDrop.classList.add('over'));
 exDrop.addEventListener('dragleave', () => exDrop.classList.remove('over'));
 exDrop.addEventListener('drop', () => exDrop.classList.remove('over'));
-for (const k of ['aspect', 'res', 'fps', 'quality'] as const) bindSeg(`[data-ex="${k}"]`, () => S.ex[k], (v) => (S.ex[k] = v));
+for (const k of ['aspect', 'res', 'fps', 'quality'] as const) bindSeg(`[data-ex="${k}"]`, () => S.ex[k], (v) => ((S.ex[k] = v), exportNote()));
 bindCheck('exTitleAnim', () => S.ex.title, (v) => (S.ex.title = v));
-bindCheck('exDisk', () => S.ex.disk, (v) => (S.ex.disk = v));
+bindCheck('exDisk', () => S.ex.disk, (v) => ((S.ex.disk = v), exportNote()));
 
 function exportSize() {
   const short = +S.ex.res;
@@ -1292,7 +1431,7 @@ $('exGo').addEventListener('click', async () => {
   const o: ExportOptions = {
     width, height, fps: +S.ex.fps, quality: S.ex.quality as any, style: S.style, pace: S.pace, boost: S.boost,
     levels: S.levels, hardCuts: S.hardCuts, favoritesOnly: S.favoritesOnly, songTitle: S.ex.title,
-    seed: Math.floor(Math.random() * 1e9), saveToDisk: S.ex.disk,
+    seed: Math.floor(Math.random() * 1e9), saveToDisk: exportToDisk(),
   };
   $('exForm').hidden = true;
   $('exRun').hidden = false;
@@ -1352,6 +1491,7 @@ $('exGo').addEventListener('click', async () => {
 $('exCancel').addEventListener('click', () => exAbort?.abort());
 $('exAgain').addEventListener('click', () => {
   exFile = null;
+  exDuration = 0;
   setText($('exFileName'), '음악 파일을 고르거나 여기에 끌어다 놓으세요');
   $<HTMLButtonElement>('exGo').disabled = true;
   prepExport();
@@ -1454,7 +1594,8 @@ function beatsHint() {
 /** attach or detach the model on the analyzer that is running now */
 function applyBeatEngine() {
   const an = live.analyzer;
-  const want = S.beats === 'model' && nnState === 'ready';
+  // a song that is known to the end needs no live model
+  const want = S.beats === 'model' && nnState === 'ready' && !(known && live.kind === 'file');
   if (an && live.active) {
     if (want && !an.learned) an.useLiveModel(nn.stream(live.sampleRate));
     else if (!want && an.learned) {
@@ -1464,8 +1605,19 @@ function applyBeatEngine() {
   }
   beatsHint();
 }
-live.onAnalyzer = () => applyBeatEngine();
-live.onDetach = () => nn.stopStream();
+live.onAnalyzer = (an, sr) => {
+  applyBeatEngine();
+  if (live.kind === 'file') heard.detach();
+  else {
+    heard.attach(an, sr);
+    npKey = ''; // the player's song is announced again, to the new recorder
+  }
+};
+live.onDetach = () => {
+  known = null;
+  heard.detach();
+  nn.stopStream();
+};
 nn.onOverload = () => {
   nnState = 'slow';
   applyBeatEngine();
@@ -1475,6 +1627,7 @@ nn.load().then(
   () => {
     nnState = 'ready';
     applyBeatEngine();
+    if (live.kind === 'file' && pl.track) useAnalysisOf(pl.track);
   },
   (e) => {
     console.info('beat models unavailable, using the built-in tracker:', e?.message ?? e);
@@ -1581,5 +1734,5 @@ window.addEventListener('error', (e) => e.message && toast(`Error: ${e.message}`
   placeWin($('start'));
   await director.start(idle);
   rafId = requestAnimationFrame(loop);
-  (window as any).__pulsedrop = { lib, engine, director, live, S, switchLog, eventLog }; // handy in devtools
+  (window as any).__pulsedrop = { lib, engine, director, live, S, switchLog, eventLog, get known() { return known; }, heard }; // handy in devtools
 })();

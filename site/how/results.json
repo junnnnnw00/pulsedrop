@@ -1,0 +1,150 @@
+{
+ "beats": {
+  "clips": 120,
+  "beatF": 84,
+  "downF": 65,
+  "rawBeatF": 86,
+  "rawDownF": 66,
+  "levelRight": 82,
+  "levelDouble": 7,
+  "levelHalf": 9,
+  "meterRight": 90
+ },
+ "liveTrace": {
+  "truth": 71,
+  "raw": [
+   71,
+   143,
+   143,
+   143,
+   71,
+   71,
+   71,
+   71,
+   71,
+   71,
+   71,
+   143,
+   73,
+   71,
+   71,
+   73,
+   73,
+   75,
+   150,
+   73,
+   73,
+   71,
+   71,
+   73,
+   143,
+   143,
+   136,
+   0,
+   0
+  ],
+  "after": [
+   80,
+   72,
+   72,
+   143,
+   143,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   72,
+   143,
+   70,
+   162
+  ]
+ },
+ "mood": [
+  {
+   "genre": "jazz",
+   "volume": 0.72,
+   "intensity": 0.18
+  },
+  {
+   "genre": "classical",
+   "volume": 0.6,
+   "intensity": 0.23
+  },
+  {
+   "genre": "blues",
+   "volume": 0.79,
+   "intensity": 0.41
+  },
+  {
+   "genre": "rock",
+   "volume": 0.87,
+   "intensity": 0.47
+  },
+  {
+   "genre": "reggae",
+   "volume": 0.77,
+   "intensity": 0.56
+  },
+  {
+   "genre": "hiphop",
+   "volume": 0.89,
+   "intensity": 0.76
+  },
+  {
+   "genre": "country",
+   "volume": 0.92,
+   "intensity": 0.77
+  },
+  {
+   "genre": "pop",
+   "volume": 0.88,
+   "intensity": 0.78
+  },
+  {
+   "genre": "metal",
+   "volume": 0.86,
+   "intensity": 0.83
+  },
+  {
+   "genre": "disco",
+   "volume": 0.91,
+   "intensity": 0.98
+  }
+ ],
+ "form": {
+  "songs": 29,
+  "after": {
+   "hr3": 42,
+   "hr05": 23,
+   "pair": 58
+  },
+  "human": {
+   "hr3": 72,
+   "hr05": 69,
+   "pair": 65,
+   "songs": 17
+  }
+ },
+ "heard": {
+  "foundAfter": 9,
+  "errorMs": 1,
+  "worstMs": 2,
+  "followed": 96
+ }
+}

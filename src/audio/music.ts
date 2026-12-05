@@ -1,4 +1,4 @@
-import { HopAnalyzer, MilkdropLevels, type HopFrame } from './features';
+import { HopAnalyzer, MilkdropLevels, arousal, bandPeak, type HopFrame } from './features';
 import { LiveBeatTracker } from './beat';
 import { NUM_LOG_BANDS } from './features';
 
@@ -94,6 +94,10 @@ export class MusicAnalyzer {
   level = 0;
   brightness = 0.5;
   percussive = 0;
+  private aOdf = 0.008;
+  private aHigh = 0.005;
+  private aPeak = 1.6;
+  private aCen = 1500;
   private flash = 0;
   private flashT = -10;
 
@@ -195,6 +199,22 @@ export class MusicAnalyzer {
   }
   private songStart = -100;
 
+  /**
+   * Check the live beat clock against a whole-song analysis of the audio heard since analysis-clock time t0
+   * (the offline model run over the recording so far, see heard.ts and LiveBeatTracker.guide).
+   */
+  guide(an: { beats: ArrayLike<number>; grid: BeatSource }, t0: number) {
+    const n = an.beats.length;
+    const beats = new Float64Array(n), pos = new Int32Array(n), perBar = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      const p = an.grid.phaseAt(an.beats[i] + 1e-3);
+      beats[i] = an.beats[i] + t0;
+      pos[i] = p.barBeat;
+      perBar[i] = p.beatsPerBar;
+    }
+    this.tracker.guide(beats, pos, perBar);
+  }
+
   onHop?: (f: HopFrame, a: MusicAnalyzer, odf: number, low: number, high: number) => void;
 
   constructor(sampleRate: number) {
@@ -215,7 +235,11 @@ export class MusicAnalyzer {
     return this.hop.time;
   }
 
+  /** every chunk of audio as it arrives (the recorder of heard.ts listens here) */
+  onAudio?: (mono: Float32Array) => void;
+
   push(mono: Float32Array) {
+    this.onAudio?.(mono);
     this.hop.push(mono, (f) => this.process(f));
     this.nn?.push(mono);
   }
@@ -325,11 +349,21 @@ export class MusicAnalyzer {
       this.silentFor = 0;
       this.playedFor += dt;
     }
-    this.energy = silent ? 0 : clamp01(0.75 * this.level + 0.25 * clamp01((rate - 1) / 5));
+    // what the music is made of, over the last few seconds (see arousal() in features.ts)
+    if (!silent) {
+      this.aOdf = ema(this.aOdf, odf, dt, 3);
+      this.aHigh = ema(this.aHigh, high, dt, 3);
+      this.aPeak = ema(this.aPeak, bandPeak(f.logBands), dt, 3);
+      this.aCen = ema(this.aCen, Math.max(50, f.centroid), dt, 3);
+    }
+    const ar = arousal(this.aOdf, this.aHigh, this.aPeak, this.aCen);
+    // intensity of the music, moved by where this moment sits in the song's own dynamics
+    this.energy = silent ? 0 : clamp01(ar.value * (0.6 + 0.4 * rel) * 1.15);
     if (f.centroid > 0) this.centroidS = ema(this.centroidS, f.centroid, dt, 1.5);
     this.brightness = clamp01((Math.log2(this.centroidS) - Math.log2(500)) / (Math.log2(5000) - Math.log2(500)));
     this.bassRatioS = ema(this.bassRatioS, f.bassRatio, dt, 1.5);
-    this.percussive = clamp01((rate - 0.8) / 5) * (0.5 + 0.5 * this.beatSource.confidence);
+    // drums, not the number of notes (a string quartet plays many notes)
+    this.percussive = clamp01(0.75 * ar.drums + 0.25 * clamp01((rate - 0.8) / 5)) * (0.5 + 0.5 * this.beatSource.confidence);
 
     // ----- novelty → section / drop / break -----
     const v = [this.level, this.brightness, this.bassRatioS, clamp01(rate / 6)];

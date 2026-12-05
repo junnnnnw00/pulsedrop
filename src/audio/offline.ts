@@ -1,8 +1,12 @@
 import { MusicAnalyzer, type BeatSource } from './music';
 import { estimateTempo } from './beat';
-import { NUM_LOG_BANDS } from './features';
-import { estimateMeter, layoutBars, meterLabel, subdivision, ternaryRatio, type SlotFeatures, type BarLayout } from './meter';
+import { NUM_LOG_BANDS, arousal, bandPeak } from './features';
+import { METER_CANDIDATES, estimateMeter, layoutBars, meterLabel, subdivision, ternaryRatio, type SlotFeatures, type BarLayout } from './meter';
 import { segmentBars, normalise, type BarFeatures, type SectionRole } from './structure';
+
+/** quieter than this for longer than that is silence, not music (dBFS RMS, seconds) */
+export const SILENCE_DB = -55;
+export const MIN_SILENCE = 2.5;
 
 /** pulses slower than this are checked for being half the real beat rate */
 export const DOUBLE_BELOW = 82;
@@ -61,7 +65,7 @@ export async function analyzeTrack(
    * the same regularising steps as before (the raw peaks of the small model skip beats and change
    * metrical level mid-song too often to be used as they are).
    */
-  learned?: { beatAct: Float32Array; downAct: Float32Array }
+  learned?: { beatAct: Float32Array; downAct: Float32Array; downbeats?: ArrayLike<number> }
 ): Promise<TrackAnalysis> {
   const an = new MusicAnalyzer(sampleRate);
   const hopSec = an.hopSec;
@@ -72,6 +76,7 @@ export async function analyzeTrack(
   const dbA = new Float32Array(nHops);
   const cen = new Float32Array(nHops);
   const bassR = new Float32Array(nHops);
+  const peakA = new Float32Array(nHops);
   const bands = new Float32Array(nHops * NUM_LOG_BANDS);
   const chroma = new Float32Array(nHops * 12);
   let h = 0;
@@ -83,6 +88,7 @@ export async function analyzeTrack(
     dbA[h] = 20 * Math.log10(f.rms + 1e-9);
     cen[h] = f.centroid;
     bassR[h] = f.bassRatio;
+    peakA[h] = bandPeak(f.logBands);
     bands.set(f.logBands, h * NUM_LOG_BANDS);
     chroma.set(f.chroma, h * 12);
     h++;
@@ -331,6 +337,13 @@ export async function analyzeTrack(
   // A slow pulse whose halfway points are hit about as hard as the pulse itself is really a beat at twice
   // the rate (a 150 BPM waltz or 136 BPM drum'n'bass tracked at half speed). Tap at the faster level.
   let offbeat = 0;
+  /** strongest beat activation around a hop */
+  const peakT = (c: number) => {
+    const w = Math.max(1, Math.round(P / 8));
+    let m = 0;
+    for (let k = Math.max(0, Math.round(c) - w); k <= Math.min(n - 1, Math.round(c) + w); k++) if (odfT[k] > m) m = odfT[k];
+    return m;
+  };
   {
     // decided for each stretch of tempo on its own
     const dblRun: boolean[] = [];
@@ -338,8 +351,15 @@ export async function analyzeTrack(
       let on = 0, off = 0, cnt = 0;
       for (let i = 0; i + 1 < nSlots; i += 2) {
         if (slotHop[i] < r.h0 || slotHop[i] >= r.h1) continue;
-        on += slots.onset[i];
-        off += slots.onset[i + 1];
+        if (downHop) {
+          // A learned model has already chosen the level: it marks what a listener taps. Strummed eighths
+          // between its beats (a slow shoegaze song) are not beats; only what the model itself half-marked is.
+          on += peakT(slotHop[i]);
+          off += peakT(slotHop[i + 1]);
+        } else {
+          on += slots.onset[i];
+          off += slots.onset[i + 1];
+        }
         cnt++;
       }
       const ratio = on > 0 ? off / on : 0;
@@ -427,12 +447,44 @@ export async function analyzeTrack(
   if (dbg) dbg.barTimes = provBars.map((b) => hopTime(slotHop[Math.min(nSlots, b)]));
 
   // ---------- meter per section (a section may have its own time signature) ----------
+  const downSlots: number[] = [];
+  if (learned?.downbeats) {
+    const st = (k: number) => hopTime(slotHop[k]);
+    let k = 0;
+    for (let q = 0; q < learned.downbeats.length; q++) {
+      const d = learned.downbeats[q];
+      while (k + 1 < nSlots && Math.abs(st(k + 1) - d) <= Math.abs(st(k) - d)) k++;
+      if (Math.abs(st(k) - d) < 0.6 * slotSec) downSlots.push(k);
+    }
+  }
+  /** the length (in slots) that most of the model's own bars between slots s0 and s1 have, if they agree */
+  const modelBar = (s0: number, s1: number) => {
+    const count = new Map<number, number>();
+    let n = 0;
+    for (let i = 0; i + 1 < downSlots.length; i++) {
+      if (downSlots[i] < s0 || downSlots[i + 1] > s1) continue;
+      const len = downSlots[i + 1] - downSlots[i];
+      count.set(len, (count.get(len) ?? 0) + 1);
+      n++;
+    }
+    let best = 0, bn = 0;
+    for (const [len, c] of count) if (c > bn) { bn = c; best = len; }
+    // at least six bars, two in three of them alike, covering most of the section, and a length we can count
+    if (n < 6 || bn < 0.66 * n || bn * best < 0.5 * (s1 - s0) || !(METER_CANDIDATES as readonly number[]).includes(best)) return null;
+    return { h: best, share: bn / n };
+  };
   interface Sec { s0: number; s1: number; layout: BarLayout; conf: number; seg: (typeof segs)[number] }
   const secs: Sec[] = segs.map((seg, i) => {
     const s0 = i === 0 ? 0 : provBars[seg.a];
     const s1 = i === segs.length - 1 ? nSlots : provBars[seg.b];
     let h = global.h, conf = global.confidence;
-    if (s1 - s0 >= 48) {
+    // The model marks first beats itself. Where its own bars keep one length through a section, that is the
+    // bar length: it has heard far more music than the accent statistics below, which a busy passage misleads.
+    const own = modelBar(s0, s1);
+    if (own) {
+      h = own.h;
+      conf = own.share;
+    } else if (s1 - s0 >= 48) {
       const local = estimateMeter(slots, s0, s1);
       // a section long enough to show its own bar length gets it
       if (local.h !== global.h && local.confidence > 0.3 && (local.scores[local.h] ?? 0) > (local.scores[global.h] ?? 0) + 0.08) {
@@ -489,8 +541,8 @@ export async function analyzeTrack(
     }
     secBarRange.push([barStart, barSlotsAll.length]);
   });
-  const beats = Float64Array.from(beatT);
-  const bars = Float64Array.from(barT);
+  let beats = Float64Array.from(beatT);
+  let bars = Float64Array.from(barT);
 
   // ---------- section descriptors ----------
   const sections: Section[] = [];
@@ -514,8 +566,20 @@ export async function analyzeTrack(
       e /= cnt;
       c /= cnt;
       const rel = Math.max(0, Math.min(1, (e - p10) / Math.max(3, p95 - p10)));
-      const absE = Math.max(0, Math.min(1, (e + 40) / 28));
-      const energy = 0.55 * rel + 0.45 * absE;
+      // how intense the music of this section is (what it is made of, see arousal()), moved by where the section
+      // sits in the song's own dynamics. Level alone made a quiet ballad's chorus as "energetic" as thrash metal.
+      const h0 = Math.max(0, Math.round(slotHop[allBars[a]])), h1 = Math.min(n, Math.max(h0 + 1, Math.round(slotHop[allBars[Math.min(b, allBars.length - 1)]])));
+      let so = 0, sh = 0, sp = 0, sc = 0, cntH = 0;
+      for (let k = h0; k < h1; k++) {
+        if (dbA[k] < SILENCE_DB) continue;
+        so += odf[k];
+        sh += high[k];
+        sp += peakA[k];
+        sc += Math.max(50, cen[k]);
+        cntH++;
+      }
+      const ar = cntH ? arousal(so / cntH, sh / cntH, sp / cntH, sc / cntH).value : 0;
+      const energy = Math.max(0, Math.min(1, ar * (0.6 + 0.4 * rel) * 1.15));
       const brightness = Math.max(0, Math.min(1, (c - c10) / Math.max(0.3, c90 - c10)));
       sections.push({
         t0: sections.length === 0 ? 0 : bars[a],
@@ -535,9 +599,55 @@ export async function analyzeTrack(
   }
   if (!sections.length) sections.push({ t0: 0, t1: duration, energy: 0.5, brightness: 0.5, jump: 0, label: 'A', role: 'section', repeat: 0, meter: meterLabel(global.h, slotSec, { compound: compoundIn(0, duration), accent: globalLayout.accent }), bars: bars.length });
 
+  // ---------- silence ----------
+  // Nothing is playing: no beats, no bars, and a section of its own (the gap before a hidden track, a long
+  // pause between movements). The beat tracker bridges such gaps with a grid of its own invention.
+  const quiet: [number, number][] = [];
+  {
+    const minHops = Math.round(MIN_SILENCE / hopSec);
+    for (let i = 0; i < n; ) {
+      let j = i;
+      while (j < n && dbA[j] < SILENCE_DB) j++;
+      if (j - i >= minHops) quiet.push([i * hopSec, j * hopSec]);
+      i = Math.max(j, i + 1);
+    }
+  }
+  if (quiet.length) {
+    const inQuiet = (t: number) => quiet.some(([a, b]) => t > a + 0.25 && t < b);
+    const keep = Array.from(beats, (t) => !inQuiet(t));
+    beats = beats.filter((_, i) => keep[i]);
+    const kp = beatPos.filter((_, i) => keep[i]), kl = beatLen.filter((_, i) => keep[i]);
+    beatPos.splice(0, beatPos.length, ...kp);
+    beatLen.splice(0, beatLen.length, ...kl);
+    bars = bars.filter((t) => !inQuiet(t));
+    pulses = pulses.filter((t) => !inQuiet(t));
+    // sections give way to the silences inside them
+    const cut: Section[] = [];
+    for (const s of sections) {
+      let t = s.t0;
+      for (const [a, b] of quiet) {
+        if (b <= t || a >= s.t1) continue;
+        if (a - t >= 1) cut.push({ ...s, t0: t, t1: a });
+        const q0 = Math.max(a, t), q1 = Math.min(b, s.t1);
+        const prev = cut[cut.length - 1];
+        if (prev?.role === 'silence' && Math.abs(prev.t1 - q0) < 1e-6) prev.t1 = q1;
+        else cut.push({ ...s, t0: q0, t1: q1, energy: 0, role: 'silence', label: '-', repeat: 0 });
+        t = q1;
+      }
+      if (s.t1 - t >= 1) cut.push({ ...s, t0: t, t1: s.t1 });
+      else if (cut.length && t < s.t1) cut[cut.length - 1].t1 = s.t1;
+    }
+    cut.forEach((s, i) => {
+      s.bars = s.role === 'silence' ? 0 : bars.filter((t) => t >= s.t0 - 1e-6 && t < s.t1).length;
+      s.jump = i === 0 ? 0 : s.energy - cut[i - 1].energy;
+    });
+    if (cut.length) cut[0].t0 = 0;
+    sections.splice(0, sections.length, ...cut);
+  }
+
   // the track's meter = the one most bars are in
   const tally = new Map<string, number>();
-  for (const s of sections) tally.set(s.meter, (tally.get(s.meter) ?? 0) + s.bars);
+  for (const s of sections) if (s.role !== 'silence') tally.set(s.meter, (tally.get(s.meter) ?? 0) + s.bars);
   let meter = meterLabel(global.h, slotSec, { compound: compoundIn(0, duration), accent: globalLayout.accent }), mb = -1;
   for (const [m, c] of tally) if (c > mb) {
     mb = c;
@@ -549,7 +659,14 @@ export async function analyzeTrack(
   return { tempos: tempoRuns.map((r) => ({ t0: r.t0, bpm: r.bpm })), duration, bpm, pulses, beats, beatInBar: Uint8Array.from(beatPos), barLength: Uint8Array.from(beatLen), bars, meter, meterConfidence: global.confidence, beatSource: downHop ? 'beat-this' : 'dsp', offbeat, sections, grid };
 }
 
-function makeGrid(beats: Float64Array, pos: number[], len: number[], bpm: number, sections: Section[]): BeatSource & { meterAt(t: number): string; sectionAt(t: number): Section | undefined } {
+/** the analysis without its functions: what crosses a worker boundary */
+export type TrackData = Omit<TrackAnalysis, 'grid'>;
+/** …and back */
+export function withGrid(d: TrackData): TrackAnalysis {
+  return { ...d, grid: makeGrid(d.beats, d.beatInBar, d.barLength, d.bpm, d.sections) };
+}
+
+function makeGrid(beats: Float64Array, pos: ArrayLike<number>, len: ArrayLike<number>, bpm: number, sections: Section[]): BeatSource & { meterAt(t: number): string; sectionAt(t: number): Section | undefined } {
   const nb = beats.length;
   const P = 60 / bpm;
   const sectionAt = (t: number) => sections.find((x) => t >= x.t0 && t < x.t1) ?? sections[sections.length - 1];
@@ -575,7 +692,8 @@ function makeGrid(beats: Float64Array, pos: number[], len: number[], bpm: number
         else hi = mid - 1;
       }
       const b0 = beats[lo];
-      const b1 = lo + 1 < nb ? beats[lo + 1] : b0 + P;
+      // a long gap between beats is a silence: the beat does not crawl through it
+      const b1 = lo + 1 < nb && beats[lo + 1] - b0 < Math.max(3, 4 * P) ? beats[lo + 1] : b0 + P;
       const phase = Math.min(1, (t - b0) / (b1 - b0));
       return { beat: lo + phase, phase, since: t - b0, index: lo, barBeat: pos[lo], beatsPerBar: len[lo] };
     },

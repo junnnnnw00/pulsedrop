@@ -1,6 +1,6 @@
 [package]
 name = "pulsedrop"
-version = "0.3.3"
+version = "0.3.4"
 description = "Milkdrop presets, beat-synced — macOS app"
 authors = ["Junwoo Hong"]
 license = "MIT"

@@ -5,6 +5,7 @@ import {
 import { t } from '../i18n';
 import { nn } from '../audio/nn';
 import { analyzeTrack, type TrackAnalysis } from '../audio/offline';
+import { native } from '../platform';
 import { MusicAnalyzer, type LevelsMode } from '../audio/music';
 import { Engine, type Prepared } from '../engine/engine';
 import { pickPreset, type TransitionStyle } from '../director/director';
@@ -25,7 +26,24 @@ export interface ExportOptions {
   favoritesOnly: boolean;
   songTitle: boolean;
   seed: number;
-  saveToDisk: boolean; // stream to a file via the File System Access API when available
+  saveToDisk: boolean; // write the file while rendering: File System Access API in the browser, a native file in the app
+}
+
+/** bits per second of the video track (Milkdrop pictures are close to noise for an encoder: streaming bitrates smear them) */
+export function videoBitrate(o: Pick<ExportOptions, 'width' | 'height' | 'fps' | 'quality'>) {
+  // 24 / 40 Mbit/s at 1080p60, scaled gently with frame size and rate
+  return Math.round((o.quality === 'very-high' ? 40e6 : 24e6) * Math.pow((o.width * o.height) / (1920 * 1080), 0.75) * Math.sqrt(o.fps / 60));
+}
+
+/**
+ * What an export of `duration` seconds costs, in bytes. The whole song is held decoded (stereo and
+ * mono, 32-bit float), so memory grows with its length; a video that is not written to disk while
+ * rendering is held too, and once more when it is saved.
+ */
+export function estimateExport(duration: number, o: Pick<ExportOptions, 'width' | 'height' | 'fps' | 'quality'>, toDisk: boolean) {
+  const file = (duration * (videoBitrate(o) + 256e3)) / 8;
+  const audio = duration * 48000 * 4 * 3.5; // stereo + mono + the 22 kHz copy the beat model reads
+  return { file, memory: 0.5e9 + audio + (toDisk ? 0 : 2 * file) };
 }
 
 export interface ExportProgress {
@@ -70,16 +88,33 @@ export async function exportVideo(
   const ext = pcm ? 'mov' : useMp4 ? 'mp4' : 'webm';
   const mime = pcm ? 'video/quicktime' : useMp4 ? 'video/mp4' : 'video/webm';
   const baseName = file.name.replace(/\.[^.]+$/, '');
-  let writable: FileSystemWritableFileStream | null = null;
+  // where the file goes while rendering: a stream to write to, and a way to throw the file away
+  let writable: WritableStream | null = null;
+  let discard: (() => Promise<unknown>) | null = null;
   let savedTo: string | undefined;
   const picker = (window as any).showSaveFilePicker;
-  if (o.saveToDisk && picker) {
+  if (o.saveToDisk && native) {
+    // the app: a native file, written at the positions the muxer asks for
+    const path = await native.exportOpen(`${baseName} (Pulsedrop).${ext}`);
+    if (!path) throw new DOMException('cancelled', 'AbortError');
+    savedTo = path;
+    let open = true;
+    const close = (keep: boolean) => (open ? ((open = false), native!.exportClose(keep)) : Promise.resolve());
+    writable = new WritableStream({
+      write: (c: { data: Uint8Array; position: number }) => native!.exportWrite(c.position, c.data),
+      close: () => close(true),
+      abort: () => close(false),
+    });
+    discard = () => close(false);
+  } else if (o.saveToDisk && picker) {
     try {
       const handle = await picker({
         suggestedName: `${baseName} (Pulsedrop).${ext}`,
         types: [{ description: 'Video', accept: { [mime]: ['.' + ext] } }],
       });
-      writable = await handle.createWritable();
+      const w: FileSystemWritableFileStream = await handle.createWritable();
+      writable = w;
+      discard = () => w.abort();
       savedTo = handle.name;
     } catch (e: any) {
       if (e?.name === 'AbortError') throw e;
@@ -90,30 +125,53 @@ export async function exportVideo(
   // ---------- decode ----------
   onProgress({ phase: 'decode', p: 0 });
   const ac = new AudioContext();
-  const audio = await ac.decodeAudioData(await file.arrayBuffer());
-  await ac.close();
+  let audio: AudioBuffer;
+  try {
+    audio = await ac.decodeAudioData(await file.arrayBuffer());
+  } catch (e) {
+    await discard?.().catch(() => {});
+    throw e;
+  } finally {
+    await ac.close();
+  }
   const sr = audio.sampleRate;
   const L = audio.getChannelData(0);
   const R = audio.numberOfChannels > 1 ? audio.getChannelData(1) : L;
-  const mono = new Float32Array(L.length);
+  let mono: Float32Array = new Float32Array(L.length);
   let peak = 1e-4;
   for (let i = 0; i < L.length; i++) {
     mono[i] = 0.5 * (L[i] + R[i]);
     const a = Math.abs(mono[i]);
     if (a > peak) peak = a;
   }
-  if (signal.aborted) throw new DOMException('cancelled', 'AbortError');
+  if (signal.aborted) {
+    await discard?.().catch(() => {});
+    throw new DOMException('cancelled', 'AbortError');
+  }
 
   // ---------- analyze ----------
   // Beat This! hears the whole track first when its model files are available; otherwise the built-in tracker does
-  let learned: { beatAct: Float32Array; downAct: Float32Array } | undefined;
+  let analysis: TrackAnalysis | undefined;
   try {
     await nn.load();
-    learned = await nn.analyze(mono, sr, (p) => onProgress({ phase: 'analyze', p: 0.6 * p }));
+    // the samples are lent to the worker (no second copy of the song) and come back with the result
+    const r = await nn.track(mono, sr, (p) => onProgress({ phase: 'analyze', p }));
+    mono = r.mono;
+    analysis = r.analysis;
   } catch {
-    learned = undefined;
+    analysis = undefined;
   }
-  const analysis = await analyzeTrack(mono, sr, (p) => onProgress({ phase: 'analyze', p: learned ? 0.6 + 0.4 * p : p }), learned);
+  if (mono.length !== L.length) {
+    // the worker died holding them: mix down again
+    mono = new Float32Array(L.length);
+    for (let i = 0; i < L.length; i++) mono[i] = 0.5 * (L[i] + R[i]);
+  }
+  if (signal.aborted) {
+    await discard?.().catch(() => {});
+    throw new DOMException('cancelled', 'AbortError');
+  }
+  // no worker (the single HTML file opened from disk): the built-in tracker, here
+  analysis ??= await analyzeTrack(mono, sr, (p) => onProgress({ phase: 'analyze', p }));
   const plan = planTimeline(analysis, lib, o);
   const drops = plan.filter((e) => e.reason === 'drop').map((e) => e.t);
 
@@ -138,9 +196,7 @@ export async function exportVideo(
   });
   const video = new CanvasSource(canvas, {
     codec: vcodec,
-    // Milkdrop pictures are close to noise for an encoder: the usual streaming bitrates smear them.
-    // 24 / 40 Mbit/s at 1080p60, scaled gently with frame size and rate.
-    bitrate: Math.round((o.quality === 'very-high' ? 40e6 : 24e6) * Math.pow((o.width * o.height) / (1920 * 1080), 0.75) * Math.sqrt(o.fps / 60)),
+    bitrate: videoBitrate(o),
     bitrateMode: 'variable',
     keyFrameInterval: 2,
     latencyMode: 'quality',
@@ -235,7 +291,7 @@ export async function exportVideo(
     await output.finalize();
   } catch (e) {
     await output.cancel().catch(() => {});
-    if (writable) await writable.abort().catch(() => {});
+    await discard?.().catch(() => {});
     throw e;
   } finally {
     engine.viz.loseGLContext?.();

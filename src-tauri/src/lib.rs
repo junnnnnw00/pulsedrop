@@ -262,6 +262,76 @@ async fn save_bytes(app: AppHandle, request: Request<'_>) -> CmdResult<Option<St
     .map_err(err)?
 }
 
+// ------------------------------------------------------------------------------------ export to disk
+//
+// A long video does not fit in the page's memory (22 minutes at 1080p60 is about 4 GB), so the page
+// can write it here while it renders: `export_open` asks where, `export_write` puts bytes at the
+// position the muxer names (it goes back to fill in sizes), `export_close` finishes or deletes.
+
+#[derive(Default)]
+struct ExportState {
+    file: Mutex<Option<(std::fs::File, PathBuf)>>,
+}
+
+#[tauri::command]
+async fn export_open(app: AppHandle, name: String) -> CmdResult<Option<String>> {
+    let ext = Path::new(&name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("mp4")
+        .to_ascii_lowercase();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(fp) = app
+            .dialog()
+            .file()
+            .set_file_name(&name)
+            .add_filter("Video", &[ext.as_str()])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let p = with_ext(fp.into_path().map_err(err)?, &[ext.as_str()], &ext);
+        let f = std::fs::File::create(&p).map_err(err)?;
+        let state = app.state::<ExportState>();
+        *state.file.lock().map_err(err)? = Some((f, p.clone()));
+        Ok(Some(p.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Body = raw bytes, header `x-pos` = byte offset in the file.
+#[tauri::command]
+async fn export_write(state: State<'_, ExportState>, request: Request<'_>) -> CmdResult<()> {
+    use std::io::{Seek, SeekFrom, Write};
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw bytes".into());
+    };
+    let pos: u64 = request
+        .headers()
+        .get("x-pos")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
+        .ok_or("missing x-pos")?;
+    let mut guard = state.file.lock().map_err(err)?;
+    let (f, _) = guard.as_mut().ok_or("no export in progress")?;
+    f.seek(SeekFrom::Start(pos)).map_err(err)?;
+    f.write_all(bytes).map_err(err)
+}
+
+#[tauri::command]
+fn export_close(state: State<'_, ExportState>, keep: bool) -> CmdResult<()> {
+    let Some((f, p)) = state.file.lock().map_err(err)?.take() else {
+        return Ok(());
+    };
+    if keep {
+        f.sync_all().map_err(err)
+    } else {
+        drop(f);
+        std::fs::remove_file(&p).map_err(err)
+    }
+}
+
 // ------------------------------------------------------------------------------------ system audio
 
 #[derive(Default)]
@@ -567,6 +637,7 @@ pub fn run() {
                 .build(),
         )
         .manage(CaptureState::default())
+        .manage(ExportState::default())
         .invoke_handler(tauri::generate_handler![
             pick_audio,
             expand_paths,
@@ -574,6 +645,9 @@ pub fn run() {
             save_text,
             open_text,
             save_bytes,
+            export_open,
+            export_write,
+            export_close,
             start_system_audio,
             stop_system_audio,
             now_playing,

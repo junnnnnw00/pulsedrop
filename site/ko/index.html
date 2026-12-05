@@ -71,6 +71,7 @@
 <header class="top">
   <a class="name" href="./"><img src="../img/icon-256.png" width="24" height="24" alt="">PULSEDROP</a>
   <a href="../app/">브라우저에서 열기</a>
+  <a href="how/">음악을 듣는 방법</a>
   <a href="https://github.com/junnnnnw00/pulsedrop/releases/latest">다운로드</a>
   <a href="https://github.com/junnnnnw00/pulsedrop">GitHub</a>
   <a href="../" lang="en" hreflang="en">English</a>
@@ -85,6 +86,7 @@
     <div class="cta">
       <a class="btn go" href="../app/">브라우저에서 바로 열기</a>
       <a class="btn" href="https://github.com/junnnnnw00/pulsedrop/releases/latest">macOS · Windows용 다운로드</a>
+      <a class="btn" href="how/">Pulsedrop이 음악을 어떻게 듣는지 보기</a>
       <small>무료 오픈소스. 계정 없음, 업로드 없음.</small>
     </div>
   </div>
@@ -121,13 +123,17 @@
       <h3>벌스, 코러스, 드롭</h3>
       <p>곡의 구간을 마디 단위로 찾습니다. 한 장면은 프레이즈가 끝날 때까지 유지되고, 음악이 실제로 달라지면 새 장면이 나오며, 같은 구간이 돌아오면 그때의 장면도 돌아옵니다. 드롭에서는 컷으로 바뀝니다.</p>
       <h3>곡에 어울리는 장면</h3>
-      <p>모든 프리셋을 미리 렌더링해 움직임, 밝기, 색, 박에 대한 반응을 재 두었습니다. 조용한 대목에는 차분한 그림이, 시끄러운 대목에는 바쁜 그림이 나옵니다.</p>
+      <p>모든 프리셋을 미리 렌더링해 움직임, 밝기, 색, 박에 대한 반응을 재 두었습니다. 잔잔한 음악에는 차분한 그림이, 격렬한 음악에는 바쁜 그림이 나옵니다. 강도는 음량이 아니라 음악의 구성(드럼, 소리가 얼마나 꽉 찼는지, 밝기)으로 판단하기 때문에, 크게 마스터링된 잔잔한 곡에도 차분한 장면이 나옵니다.</p>
     </div>
     <figure>
       <div class="shot"><video src="../img/demo.mp4" poster="../img/demo-poster.jpg" width="432" height="243" autoplay muted loop playsinline preload="none" aria-label="내보낸 영상: 조용한 인트로가 박에 맞춰 숨 쉬다가 드롭에서 화면이 컷으로 바뀐다"></video></div>
       <figcaption>128 BPM 테스트 곡을 영상으로 내보낸 결과. 인트로는 숨 쉬듯 움직이고, 드롭에서 컷으로 바뀐 뒤 킥마다 반응합니다.</figcaption>
     </figure>
   </div>
+  <a class="howlink" href="how/">
+    <span class="howlink-text"><strong>Pulsedrop이 음악을 어떻게 듣는지 확인하세요</strong><span>박과 마디, 곡의 구조, 분위기를 찾는 방법을 실제 곡을 분석한 그림으로 설명합니다. 직접 눌러 보고, 정답과 비교한 점수도 볼 수 있습니다.</span><em>음악을 듣는 방법 보기 →</em></span>
+    <span class="howlink-shots"><img src="../img/how-form-ko.webp" width="720" height="470" loading="lazy" alt="마디끼리 닮은 정도로 그린 곡의 구조"><img src="../img/how-fold-ko.webp" width="720" height="330" loading="lazy" alt="한 마디가 몇 박인지 찾는 과정"><img src="../img/how-long-ko.webp" width="720" height="210" loading="lazy" alt="22분짜리 곡의 섹션과 빠르기"></span>
+  </a>
 </section>
 
 <section class="win" id="sources">
@@ -234,7 +240,7 @@
     <h3>뮤직비디오를 만들 수 있나요?</h3>
     <p>네. 음원 파일을 넣으면 16:9, 9:16, 1:1 비율의 H.264 영상을 최대 4K 60프레임으로 만들어 줍니다.</p>
     <h3>Winamp의 Milkdrop, projectM, butterchurn과 무엇이 다른가요?</h3>
-    <p>이들은 저음, 중음, 고음의 크기에 반응하고 프리셋을 타이머로 바꿉니다. Pulsedrop은 다음 박을 예측하는 비트 트래커, 마디 길이와 박자표 추정, 곡 구간 인식을 더해 그 정보로 프리셋을 고르고 바꾸는 시점을 정합니다.</p>
+    <p>이들은 저음, 중음, 고음의 크기에 반응하고 프리셋을 타이머로 바꿉니다. Pulsedrop은 다음 박을 예측하는 비트 트래커, 마디 길이와 박자표 추정, 곡 구간 인식을 더해 그 정보로 프리셋을 고르고 바꾸는 시점을 정합니다. <a href="how/">음악을 듣는 방법: 실제 측정 예시와 점수</a>.</p>
     <h3>특이한 음악도 잘 따라가나요?</h3>
     <p>박이 일정한 음악은 흔한 박자든 변박이든 잘 따라갑니다. 앰비언트나 자유 템포처럼 박이 없는 음악에서는 들리는 소리에 반응하는 방식으로 돌아갑니다. 마디마다 박자가 바뀌는 곡은 실시간으로 들을 때 평균으로 뭉개집니다. 측정 결과와 알려진 한계는 <a href="https://github.com/junnnnnw00/pulsedrop#readme">README</a>에 있습니다.</p>
   </div>

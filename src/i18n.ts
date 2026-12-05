@@ -149,6 +149,10 @@ const EN: Record<string, string> = {
   '매우 높음': 'Very high',
   '시작할 때 곡 제목 띄우기 (Milkdrop 스타일)': 'Song title at the start (Milkdrop style)',
   '저장 위치를 먼저 고르고 바로 기록 (긴 곡용)': 'Pick the file first and write while rendering (long songs)',
+  '긴 곡이에요 ({len}). 영상은 약 {file}이고, 만드는 동안 메모리를 약 {mem} 써요. 저장 위치를 먼저 고르고 디스크에 바로 기록해요.':
+    'This is a long song ({len}). The video will be about {file} and rendering uses about {mem} of memory. You pick where to save first, and it is written to disk as it renders.',
+  '긴 곡이에요 ({len}). 영상 약 {file}를 메모리에 담아 두어서, 만드는 동안 메모리를 약 {mem} 써요. 해상도나 비트레이트를 낮추거나 곡을 나눠 보세요.':
+    'This is a long song ({len}). The video, about {file}, is held in memory, so rendering uses about {mem}. Try a lower resolution or bitrate, or split the song.',
   '전환 스타일, 비트 부스트, 하드컷, 즐겨찾기 설정은 OPTIONS 값을 그대로 씁니다.': 'Transition style, beat boost, hard cuts and favorites come from OPTIONS.',
   '영상 만들기': 'Make video',
   '취소': 'Cancel',
