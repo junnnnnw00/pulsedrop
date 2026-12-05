@@ -9,10 +9,11 @@ import { exportVideo, estimateExport, type ExportOptions } from './export/export
 import { KnownTrack } from './audio/known';
 import { withGrid, type TrackAnalysis } from './audio/offline';
 import { HeardSession } from './audio/heard';
-import { loadHeard, saveHeard } from './store';
+import { loadHeard, loadUserPresets, saveHeard } from './store';
 import { Playlist, displayName, fmtTime, mimeFor, AUDIO_EXT, type Track } from './player/playlist';
 import { TouchInput } from './engine/touch';
-import { native, isApp, isMacApp, isWinApp, type NowPlaying } from './platform';
+import { PresetEditor, resolveUser } from './editor';
+import { native, isApp, isMacApp, isWinApp, type AppPlaylist, type NowPlaying } from './platform';
 import { nn } from './audio/nn';
 import { t, count, setText, setAttrT, localizeDom, resolveLang, setLang, type LangSetting } from './i18n';
 
@@ -74,6 +75,7 @@ function toast(msg: string, ms = 5000) {
 
 // ================================================================ core objects
 const lib = new Library();
+let editor: PresetEditor | null = null;
 const live = new LiveAudio();
 let engine: Engine;
 let director: Director;
@@ -519,8 +521,35 @@ function syncTransport() {
   $('transport').classList.toggle('off', !usable);
   const showSeek = hasLocal() || (!!np && live.kind === 'display' && np.duration > 0);
   $('seekRow').hidden = !showSeek;
-  $<HTMLInputElement>('seek').disabled = !hasLocal();
-  $('vol').hidden = !hasLocal();
+  const remote = !!np && live.kind === 'display';
+  $<HTMLInputElement>('seek').disabled = !(hasLocal() || remote);
+  $('vol').hidden = !(hasLocal() || (remote && np!.volume !== undefined));
+  syncModes();
+}
+/** the player that the transport acts on when the sound comes from Apple Music or Spotify */
+const remoteApp = () => (np && live.kind === 'display' && native ? np : null);
+function remoteSet(cmd: 'seek' | 'volume' | 'shuffle' | 'repeat' | 'love' | 'playPlaylist' | 'addTo', value: string, poll = true) {
+  const r = remoteApp();
+  if (!r) return Promise.resolve(false);
+  return native!.controlValue(r.app, cmd, value).then(
+    () => {
+      if (poll) setTimeout(pollNowPlaying, 250);
+      return true;
+    },
+    (e) => {
+      console.warn('player control', cmd, e);
+      return false;
+    },
+  );
+}
+/** shuffle and repeat buttons show the player's own state while it is the source */
+function syncModes() {
+  const r = remoteApp();
+  const shuffle = r ? !!r.shuffle : pl.shuffle;
+  const repeat = r ? r.repeat ?? 'off' : pl.repeat;
+  $('pShuf').setAttribute('aria-pressed', String(shuffle));
+  $('pRep').setAttribute('aria-pressed', String(repeat !== 'off'));
+  $('pRepText').textContent = repeat === 'one' ? 'REP 1' : 'REP';
 }
 function updateTicker() {
   const t = pl.track;
@@ -553,6 +582,7 @@ if ('mediaSession' in navigator) {
 let np: NowPlaying | null = null;
 let npKey = '';
 let npTimer = 0;
+let wasRemote = false;
 async function pollNowPlaying() {
   if (!native || !isMacApp || live.kind !== 'display') return;
   try {
@@ -577,6 +607,11 @@ async function pollNowPlaying() {
     }
     updateTicker();
     syncTransport();
+    const vol = $<HTMLInputElement>('vol');
+    if (cur && !hasLocal() && cur.volume !== undefined && document.activeElement !== vol && performance.now() - volSent > 2000) vol.value = String(cur.volume / 100);
+    else if (!cur && wasRemote) vol.value = String(S.volume);
+    wasRemote = !!cur;
+    if (changed || !$('playlist').hidden) renderUpNext();
   } catch {
     /* app not scriptable / permission denied: keep the preset ticker */
   }
@@ -584,18 +619,51 @@ async function pollNowPlaying() {
 if (isMacApp) npTimer = window.setInterval(pollNowPlaying, 1500);
 void npTimer;
 
+let appLists: AppPlaylist[] | null = null;
+let appListsAt = -1e9;
+async function loadAppLists() {
+  if (!native || performance.now() - appListsAt < 60000) return;
+  appListsAt = performance.now();
+  try {
+    appLists = await native.musicPlaylists();
+  } catch {
+    appLists = null;
+  }
+  fillAppLists();
+}
+function fillAppLists() {
+  const mk = (id: string, first: string, items: AppPlaylist[]) => {
+    const sel = $<HTMLSelectElement>(id);
+    sel.replaceChildren(new Option(first, ''));
+    for (const p of items) sel.add(new Option(p.name, p.id));
+    sel.hidden = items.length === 0;
+  };
+  mk('npPlay', t('재생 목록 틀기…'), appLists ?? []);
+  // a smart playlist fills itself: nothing can be added by hand
+  mk('npAdd', t('이 곡을 재생 목록에 넣기…'), (appLists ?? []).filter((p) => !p.smart));
+}
 function renderUpNext() {
   const box = $('upNextBox');
-  const q = np?.queue;
-  if (!np || !q || q.length < 2 || live.kind !== 'display') {
+  const r = remoteApp();
+  if (!r) {
     box.hidden = true;
     return;
   }
   box.hidden = false;
-  setText($('upNextLabel'), 'UP NEXT — Apple Music 재생 목록 순서 (더블클릭하면 그 곡으로)');
+  const music = r.app === 'Music';
+  $('npLabel').textContent = `${music ? 'APPLE MUSIC' : 'SPOTIFY'}${r.playlist ? ` — ${r.playlist}` : ''}`;
+  $('npRow').hidden = !music;
+  $('npLove').setAttribute('aria-pressed', String(!!r.loved));
+  if (music && !$('playlist').hidden) loadAppLists();
+  const q = r.queue;
+  const hasQ = !!q && q.length >= 2;
+  $('upNextLabel').hidden = !hasQ;
   const ol = $('upNext');
+  ol.hidden = !hasQ;
+  if (!hasQ) return;
+  setText($('upNextLabel'), 'UP NEXT — Apple Music 재생 목록 순서 (더블클릭하면 그 곡으로)');
   ol.innerHTML = '';
-  for (const it of q.slice(1, 40)) {
+  for (const it of q!.slice(1, 40)) {
     const li = document.createElement('li');
     li.dataset.i = String(it.i);
     const nm = document.createElement('span');
@@ -608,6 +676,27 @@ function renderUpNext() {
     ol.appendChild(li);
   }
 }
+$('npLove').addEventListener('click', () => {
+  const r = remoteApp();
+  if (!r) return;
+  r.loved = !r.loved;
+  $('npLove').setAttribute('aria-pressed', String(r.loved));
+  remoteSet('love', r.loved ? '1' : '0');
+});
+$('npPlay').addEventListener('change', (e) => {
+  const sel = e.target as HTMLSelectElement;
+  if (sel.value) remoteSet('playPlaylist', sel.value);
+  sel.value = '';
+});
+$('npAdd').addEventListener('change', async (e) => {
+  const sel = e.target as HTMLSelectElement;
+  const name = sel.selectedOptions[0]?.text ?? '';
+  if (sel.value) {
+    const ok = await remoteSet('addTo', sel.value, false);
+    toast(ok ? t('‘{name}’에 넣었습니다.', { name }) : t('넣지 못했습니다. 보관함에 있는 곡만 재생 목록에 넣을 수 있습니다.'), 3500);
+  }
+  sel.value = '';
+});
 $('upNext').addEventListener('dblclick', (e) => {
   const li = (e.target as HTMLElement).closest('li[data-i]') as HTMLElement | null;
   if (li && np && native) native.playQueueItem(np.app, +li.dataset.i!).then(() => setTimeout(pollNowPlaying, 300));
@@ -655,7 +744,7 @@ function updateSeek() {
     if (!seeking) $<HTMLInputElement>('seek').value = String(m.duration ? (m.currentTime / m.duration) * 1000 : 0);
     $('time').textContent = `${fmt(m.currentTime)} / ${fmt(m.duration)}`;
   } else if (np && live.kind === 'display' && np.duration > 0) {
-    $<HTMLInputElement>('seek').value = String((np.position / np.duration) * 1000);
+    if (!seeking) $<HTMLInputElement>('seek').value = String((np.position / np.duration) * 1000);
     $('time').textContent = `${fmt(np.position)} / ${fmt(np.duration)}`;
     if (np.state === 'playing') np.position = Math.min(np.duration, np.position + 1 / 30);
   }
@@ -663,10 +752,30 @@ function updateSeek() {
 $('seek').addEventListener('input', () => (seeking = true));
 $('seek').addEventListener('change', (e) => {
   const m = live.media;
-  if (m && m.duration) m.currentTime = (+(e.target as HTMLInputElement).value / 1000) * m.duration;
+  const f = +(e.target as HTMLInputElement).value / 1000;
+  const r = remoteApp();
+  if (hasLocal() && m && m.duration) m.currentTime = f * m.duration;
+  else if (r && r.duration > 0) {
+    r.position = f * r.duration;
+    remoteSet('seek', r.position.toFixed(2));
+  }
   seeking = false;
 });
+let volSent = 0, volTimer = 0;
 $<HTMLInputElement>('vol').addEventListener('input', (e) => {
+  const r = remoteApp();
+  if (r && !hasLocal()) {
+    // the player's own volume; at most a few commands a second
+    r.volume = Math.round(+(e.target as HTMLInputElement).value * 100);
+    clearTimeout(volTimer);
+    const send = () => {
+      volSent = performance.now();
+      remoteSet('volume', String(r.volume), false);
+    };
+    if (performance.now() - volSent > 200) send();
+    else volTimer = window.setTimeout(send, 200);
+    return;
+  }
   S.volume = +(e.target as HTMLInputElement).value;
   live.volume = S.volume;
   save();
@@ -756,7 +865,7 @@ function afterAdd(added: Track[]) {
 }
 
 // ================================================================ windows (Winamp-style, draggable)
-const WIN_BTN: Record<string, string> = { playlist: 'bPl', browser: 'bList', settings: 'bSettings', exportDlg: 'bExport' };
+const WIN_BTN: Record<string, string> = { playlist: 'bPl', browser: 'bList', settings: 'bSettings', exportDlg: 'bExport', editor: 'bEdit' };
 function barRect() {
   const r = $('bar').getBoundingClientRect();
   const seek = $('seekRow');
@@ -805,9 +914,14 @@ function openWin(id: string) {
     renderTracks();
     renderUpNext();
   }
+  if (id === 'editor') {
+    editor?.enter();
+    placeWin(el);
+  }
   wake();
 }
 function closeWin(id: string) {
+  if (id === 'editor' && !$(id).hidden) editor?.leave();
   $(id).hidden = true;
   syncWinButtons();
 }
@@ -1096,9 +1210,7 @@ function renderTracks() {
   tracksEl.hidden = pl.tracks.length === 0;
   const tot = pl.totalTime;
   $('plyCount').textContent = pl.tracks.length ? `${pl.tracks.length} tracks${tot ? `  ${fmtTime(tot)}` : ''}` : '';
-  $('pShuf').setAttribute('aria-pressed', String(pl.shuffle));
-  $('pRep').setAttribute('aria-pressed', String(pl.repeat !== 'off'));
-  $('pRepText').textContent = pl.repeat === 'one' ? 'REP 1' : 'REP';
+  syncModes();
   $('pLoad').hidden = !native;
 }
 pl.onChange = () => {
@@ -1244,8 +1356,22 @@ $('pLoad').addEventListener('click', async () => {
   const r = await native.openText();
   if (r) afterAdd(pl.addPaths(await native.expandPaths(Playlist.parseM3U(r.text, r.path))));
 });
-$('pShuf').addEventListener('click', () => pl.setShuffle(!pl.shuffle));
-$('pRep').addEventListener('click', () => pl.setRepeat(pl.repeat === 'off' ? 'all' : pl.repeat === 'all' ? 'one' : 'off'));
+$('pShuf').addEventListener('click', () => {
+  const r = remoteApp();
+  if (!r) return pl.setShuffle(!pl.shuffle);
+  r.shuffle = !r.shuffle;
+  syncModes();
+  remoteSet('shuffle', r.shuffle ? '1' : '0');
+});
+$('pRep').addEventListener('click', () => {
+  const r = remoteApp();
+  if (!r) return pl.setRepeat(pl.repeat === 'off' ? 'all' : pl.repeat === 'all' ? 'one' : 'off');
+  const now = r.repeat ?? 'off';
+  // Spotify only knows on and off
+  r.repeat = now === 'off' ? 'all' : now === 'all' && r.app === 'Music' ? 'one' : 'off';
+  syncModes();
+  remoteSet('repeat', r.repeat);
+});
 
 // ================================================================ options window
 function bindSeg(selector: string, get: () => string, set: (v: string) => void) {
@@ -1515,7 +1641,7 @@ window.addEventListener('pointerdown', wake);
 
 window.addEventListener('keydown', (e) => {
   const tgt = e.target as HTMLInputElement;
-  if (tgt.tagName === 'INPUT' && tgt.type !== 'range' && tgt.type !== 'checkbox') {
+  if (tgt.tagName === 'TEXTAREA' || (tgt.tagName === 'INPUT' && tgt.type !== 'range' && tgt.type !== 'checkbox')) {
     if (e.key === 'Escape') tgt.blur();
     return;
   }
@@ -1534,6 +1660,7 @@ window.addEventListener('keydown', (e) => {
   } else if (k === 'l' || k === 'L') toggleWin('browser');
   else if (k === 's' || k === 'S') toggleWin('settings');
   else if (k === 'e' || k === 'E') toggleWin('exportDlg');
+  else if (k === 'd' || k === 'D') toggleWin('editor');
   else if (k === '+' || k === '=') toggleFav();
   else if (k === '-' || k === '_') banCurrent();
   else if (k === 'z' || k === 'Z') transport('prev');
@@ -1559,7 +1686,7 @@ window.addEventListener('keydown', (e) => {
   else if ((k === 'm' || k === 'M') && native) toggleMini();
   else if (k === 'F1' || k === '?') toggleWin('help');
   else if (k === 'Escape') {
-    for (const id of ['help', 'exportDlg', 'browser', 'playlist', 'settings', 'start']) {
+    for (const id of ['help', 'exportDlg', 'editor', 'browser', 'playlist', 'settings', 'start']) {
       if (!$(id).hidden && !(id === 'exportDlg' && exporting)) {
         closeWin(id);
         if (id === 'start') document.body.classList.remove('starting');
@@ -1715,6 +1842,40 @@ window.addEventListener('error', (e) => e.message && toast(`Error: ${e.message}`
   engine.loadImages(lib.images);
   engine.touch = touch.s;
   director = new Director(lib, engine);
+  // presets made in the editor join the library
+  editor = new PresetEditor($('editor'), {
+    engine, lib,
+    current: () => director.current,
+    select: (i) => director.select(i, 0),
+    hold: (on) => {
+      if (on) director.settings.mode = 'locked';
+      else applySettings();
+    },
+    toast: (m) => toast(m, 3500),
+    saveFile: async (name, text) => {
+      if (native) {
+        const p = await native.saveText(name, text);
+        if (p) toast(t('저장했어요: {p}', { p }), 3000);
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      }
+    },
+    libraryChanged: () => renderList(),
+  });
+  try {
+    for (const rec of await loadUserPresets()) {
+      const made = resolveUser(lib, rec);
+      if (!made) continue;
+      lib.putUser(rec.name, made);
+      editor.bases.set(rec.name, rec.base);
+    }
+  } catch (e) {
+    console.warn('user presets not loaded', e);
+  }
   const switchLog: { t: number; reason: string; name: string }[] = [];
   director.onChange = (_i, inf, reason) => {
     showPreset(inf);
@@ -1734,5 +1895,5 @@ window.addEventListener('error', (e) => e.message && toast(`Error: ${e.message}`
   placeWin($('start'));
   await director.start(idle);
   rafId = requestAnimationFrame(loop);
-  (window as any).__pulsedrop = { lib, engine, director, live, S, switchLog, eventLog, get known() { return known; }, heard }; // handy in devtools
+  (window as any).__pulsedrop = { lib, engine, director, live, S, switchLog, eventLog, get known() { return known; }, heard, editor }; // handy in devtools
 })();

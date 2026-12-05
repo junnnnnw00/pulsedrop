@@ -106,6 +106,20 @@ export class Engine {
     return [p.preset.__pendingWarp, p.preset.__pendingComp].every((x: any) => !x || gl.getProgramParameter(x.program, gl.LINK_STATUS));
   }
 
+  /** what the GPU said about a preset whose shaders did not compile */
+  shaderLog(p: Prepared) {
+    const gl = this.gl;
+    const out: string[] = [];
+    for (const [k, x] of [['warp', p.preset.__pendingWarp], ['comp', p.preset.__pendingComp]] as const) {
+      if (x && !gl.getProgramParameter(x.program, gl.LINK_STATUS)) {
+        const shaders = gl.getAttachedShaders(x.program) ?? [];
+        const log = shaders.map((sh) => gl.getShaderInfoLog(sh) || '').join('\n').trim() || gl.getProgramInfoLog(x.program) || '';
+        out.push(`${k}: ${log.split('\n').slice(0, 4).join(' / ')}`);
+      }
+    }
+    return out.join('\n');
+  }
+
   /** returns false if the preset failed to initialise */
   commit(p: Prepared, blendSeconds: number) {
     try {

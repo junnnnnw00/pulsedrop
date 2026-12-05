@@ -50,6 +50,7 @@
     <div class="cbuttons" id="winGroup" role="group" aria-label="창">
       <button id="bPl" class="tb" title="플레이리스트 (P)" aria-pressed="false"><i class="led"></i><span>PL</span></button>
       <button id="bList" class="tb" title="Milkdrop 프리셋 목록 (L)" aria-pressed="false"><i class="led"></i><span>MD</span></button>
+      <button id="bEdit" class="tb" title="프리셋 편집기 (D)" aria-pressed="false"><i class="led"></i><span>ED</span></button>
       <button id="bSettings" class="tb" title="설정 (S)" aria-pressed="false"><i class="led"></i><span>OPT</span></button>
       <button id="bExport" class="tb" title="영상 만들기 (E)" aria-pressed="false"><i class="led"></i><span>VID</span></button>
       <button id="bPin" class="cb" title="항상 위에 (A)" aria-label="항상 위에" aria-pressed="false"><svg viewBox="0 0 14 12"><path d="M4 0h6v1.2L9 2.2v3.1l1.8 1.9v1.1H7.6L7 12l-.6-3.7H3.2V7.2L5 5.3V2.2L4 1.2z"/></svg></button>
@@ -96,6 +97,12 @@
       <ol id="tracks" class="pl tracks" aria-label="플레이리스트"></ol>
       <p id="plyEmpty" class="pl-empty">음악 파일이나 폴더를 여기에 끌어다 놓거나 ADD를 누르세요.</p>
       <div id="upNextBox" hidden>
+        <p class="label" id="npLabel"></p>
+        <div class="pl-foot np-row" id="npRow">
+          <button id="npLove" class="tb" title="Apple Music에서 이 곡에 좋아요" aria-pressed="false"><i class="led"></i><span>LOVE</span></button>
+          <select id="npPlay" aria-label="Apple Music 재생 목록 틀기"></select>
+          <select id="npAdd" aria-label="지금 곡을 Apple Music 재생 목록에 넣기"></select>
+        </div>
         <p class="label" id="upNextLabel">UP NEXT</p>
         <ol id="upNext" class="pl tracks small" aria-label="다음 곡"></ol>
       </div>
@@ -128,6 +135,12 @@
       </div>
       <p id="plCount" class="pl-count"></p>
     </div>
+  </aside>
+
+  <!-- Preset editor (filled in by src/editor.ts when first opened) -->
+  <aside id="editor" class="win floating" hidden aria-labelledby="edTitle" data-anchor="above-right">
+    <div class="titlebar"><h2 id="edTitle">PRESET EDITOR</h2><button class="x" data-close="editor" aria-label="닫기">×</button></div>
+    <div class="win-body"></div>
   </aside>
 
   <!-- Settings -->
@@ -271,6 +284,7 @@
         <dt>K, Scroll Lock</dt><dd>지금 프리셋 고정 / 해제</dd>
         <dt>R</dt><dd>음악에 맞춤 ↔ 무작위</dd>
         <dt>P / L</dt><dd>플레이리스트 / Milkdrop 프리셋 목록</dd>
+        <dt>D</dt><dd>프리셋 편집기</dd>
         <dt>+ / −</dt><dd>즐겨찾기 / 다시 안 보기</dd>
         <dt>[ / ]</dt><dd>비트 부스트 줄이기 / 늘리기</dd>
         <dt>T</dt><dd>곡 제목 애니메이션</dd>

@@ -11,6 +11,9 @@ export const MIN_SILENCE = 2.5;
 /** pulses slower than this are checked for being half the real beat rate */
 export const DOUBLE_BELOW = 82;
 export const DOUBLE_RATIO = 0.62;
+/** with a learned model: its own beats at the halfway points count when they are this strong, below this pulse */
+export const MODEL_DOUBLE_RATIO = 0.9;
+export const MODEL_DOUBLE_BELOW = 97;
 
 export interface Section {
   t0: number;
@@ -365,7 +368,11 @@ export async function analyzeTrack(
       const ratio = on > 0 ? off / on : 0;
       // the slower the pulse, the less it takes
       const need = 0.3 + (DOUBLE_RATIO - 0.3) * Math.max(0, Math.min(1, (r.bpm - 68) / 10));
-      dblRun.push(r.bpm < DOUBLE_BELOW && ratio > need && cnt > 8);
+      // Where the model itself marks every halfway point as fully as the pulse, the pulse is half of what it
+      // heard: its beats are taken, up to the fastest tempo people still tap (above that the model is the one
+      // that doubled).
+      const modelFaster = !!downHop && ratio > MODEL_DOUBLE_RATIO && r.bpm < MODEL_DOUBLE_BELOW;
+      dblRun.push(((r.bpm < DOUBLE_BELOW && ratio > need) || modelFaster) && cnt > 8);
       if (r.bpm === bpm || tempoRuns.length === 1) offbeat = ratio;
     }
     if (dblRun.some(Boolean)) {

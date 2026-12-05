@@ -497,6 +497,15 @@ function run(argv) {
         duration: Number(t.duration() || 0) / (name === 'Spotify' ? 1000 : 1),
         position: Number(a.playerPosition() || 0),
       };
+      try { info.volume = Number(a.soundVolume()); } catch (e) {}
+      try {
+        if (name === 'Spotify') { info.shuffle = !!a.shuffling(); info.repeat = a.repeating() ? 'all' : 'off'; }
+        else { info.shuffle = !!a.shuffleEnabled(); info.repeat = String(a.songRepeat()); }
+      } catch (e) {}
+      if (name === 'Music') {
+        try { info.loved = !!t.favorited(); } catch (e) { try { info.loved = !!t.loved(); } catch (e2) {} }
+        try { info.playlist = String(a.currentPlaylist().name()); } catch (e) {}
+      }
       if (withQueue && name === 'Music') {
         try {
           const pl = a.currentPlaylist();
@@ -524,7 +533,36 @@ function run(argv) {
   else if (cmd === 'play') a.play();
   else if (cmd === 'stop') { if (argv[0] === 'Music') a.stop(); else a.pause(); }
   else if (cmd === 'playIndex') a.play(a.currentPlaylist().tracks[parseInt(argv[2], 10) - 1]);
+  else {
+    const music = argv[0] === 'Music', v = argv[2];
+    try {
+      if (cmd === 'seek') a.playerPosition = parseFloat(v);
+      else if (cmd === 'volume') a.soundVolume = Math.max(0, Math.min(100, parseInt(v, 10)));
+      else if (cmd === 'shuffle') { if (music) a.shuffleEnabled = v === '1'; else a.shuffling = v === '1'; }
+      else if (cmd === 'repeat') { if (music) a.songRepeat = v; else a.repeating = v !== 'off'; }
+      else if (cmd === 'love') { const t = a.currentTrack(); try { t.favorited = v === '1'; } catch (e) { t.loved = v === '1'; } }
+      else if (cmd === 'playPlaylist') a.userPlaylists.whose({ persistentID: v })[0].play();
+      else if (cmd === 'addTo') a.duplicate(a.currentTrack(), { to: a.userPlaylists.whose({ persistentID: v })[0] });
+    } catch (e) { return 'error: ' + e.message; }
+  }
   return 'ok';
+}"#;
+
+// Playlists the user made in Apple Music (never launches the app). Spotify does not offer its playlists to scripts.
+const PLAYLISTS: &str = r#"
+function run() {
+  let a;
+  try { a = Application('Music'); if (!a.running()) return '[]'; } catch (e) { return '[]'; }
+  const ps = a.userPlaylists;
+  const names = ps.name(), ids = ps.persistentID(), smart = ps.smart();
+  let kinds = [];
+  try { kinds = ps.specialKind(); } catch (e) {}
+  const out = [];
+  for (let i = 0; i < names.length; i++) {
+    if (kinds[i] && String(kinds[i]) !== 'none') continue;
+    out.push({ id: String(ids[i]), name: String(names[i]), smart: !!smart[i] });
+  }
+  return JSON.stringify(out);
 }"#;
 
 /// osascript with a hard timeout (a stuck Apple Event must not pile up processes).
@@ -582,6 +620,40 @@ async fn control(app: String, cmd: String) -> CmdResult<()> {
         .await
         .map_err(err)?;
     Ok(())
+}
+
+/// Commands that carry a value: seek (seconds), volume (0..100), shuffle / love (0 or 1), repeat (off, one, all),
+/// playPlaylist / addTo (the persistent ID of an Apple Music playlist).
+#[tauri::command]
+async fn control_value(app: String, cmd: String, value: String) -> CmdResult<()> {
+    let music = app == "Music";
+    let ok = (music || app == "Spotify")
+        && match cmd.as_str() {
+            "seek" => value.parse::<f64>().map(|v| v.is_finite() && v >= 0.0).unwrap_or(false),
+            "volume" => value.parse::<u8>().map(|v| v <= 100).unwrap_or(false),
+            "shuffle" => value == "0" || value == "1",
+            "love" => music && (value == "0" || value == "1"),
+            "repeat" => ["off", "one", "all"].contains(&value.as_str()),
+            "playPlaylist" | "addTo" => music && value.len() == 16 && value.chars().all(|c| c.is_ascii_hexdigit()),
+            _ => false,
+        };
+    if !ok {
+        return Err("unsupported".into());
+    }
+    let out = tauri::async_runtime::spawn_blocking(move || jxa(CONTROL, &[app, cmd, value]))
+        .await
+        .map_err(err)?;
+    if out == "ok" {
+        Ok(())
+    } else {
+        Err(if out.is_empty() { "no answer".into() } else { out })
+    }
+}
+
+#[tauri::command]
+async fn music_playlists() -> CmdResult<serde_json::Value> {
+    let s = tauri::async_runtime::spawn_blocking(move || jxa(PLAYLISTS, &[])).await.map_err(err)?;
+    Ok(serde_json::from_str(&s).unwrap_or_else(|_| serde_json::json!([])))
 }
 
 #[tauri::command]
@@ -651,6 +723,8 @@ pub fn run() {
             start_system_audio,
             stop_system_audio,
             now_playing,
+            control_value,
+            music_playlists,
             control,
             play_queue_item,
             open_privacy,

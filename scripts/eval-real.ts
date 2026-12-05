@@ -149,7 +149,8 @@ async function beats() {
   const walk = (d: string) => { for (const e of readdirSync(d, { withFileTypes: true })) { if (e.isDirectory()) walk(`${d}/${e.name}`); else if (/\.(wav|au)$/.test(e.name) && existsSync(`${d}/${e.name.replace(/\.(wav|au)$/, '.beats')}`)) files.push(`${d}/${e.name}`); } };
   walk(dir);
   files.sort();
-  const bt = useModel ? await model() : null;
+  const cached = args.includes('--cache') && existsSync(`${args[args.indexOf('--cache') + 1]}/${files[files.length - 1].split('/').pop()}.json`);
+  const bt = useModel && !cached ? await model() : null;
   const live = args.includes('--live');
   const liveSession = live ? await ort.InferenceSession.create(readFileSync(M + 'beat_this_live.onnx')) : null;
   const liveMeta = live ? JSON.parse(readFileSync(M + 'beat_this_live.json', 'utf8')) : null;
@@ -171,7 +172,17 @@ async function beats() {
       for (let i = 0; i < x.length; i += 512) { a.push(x.subarray(i, i + 512)); await nn.idle(); }
       perBar = a.frameAt(a.time, 'enhanced').beatsPerBar;
     } else {
-      const raw = bt ? await beatThis(bt, x, sr) : undefined;
+      // --cache <dir>: keep what the model said about each clip, so a change to the analysis can be scored in seconds
+      const ci = args.indexOf('--cache');
+      const cf = ci >= 0 ? `${args[ci + 1]}/${f.split('/').pop()}.json` : '';
+      let raw: Awaited<ReturnType<typeof beatThis>> | undefined;
+      if (cf && existsSync(cf)) {
+        const j = JSON.parse(readFileSync(cf, 'utf8'));
+        raw = { ...j, beatAct: Float32Array.from(j.beatAct), downAct: Float32Array.from(j.downAct), beats: Float64Array.from(j.beats), downbeats: Float64Array.from(j.downbeats) } as any;
+      } else if (bt || cf) {
+        raw = await beatThis(bt ?? (await model()), x, sr);
+        if (cf) writeFileSync(cf, JSON.stringify({ ...raw, beatAct: Array.from(raw.beatAct, (v) => +v.toFixed(3)), downAct: Array.from(raw.downAct, (v) => +v.toFixed(3)), beats: Array.from(raw.beats), downbeats: Array.from(raw.downbeats) }));
+      }
       const an = await analyzeTrack(x, sr, undefined, raw);
       eb = Array.from(an.beats); ed = Array.from(an.bars);
       perBar = an.grid.phaseAt(15).beatsPerBar;
@@ -197,6 +208,11 @@ async function beats() {
     // the model's own peaks, before tempo map, beat grid and bar lines are made from them
     const lv = (k: string) => rr.filter((r) => r.raw.level === k).length;
     console.log(`${'model alone'.padEnd(11)} ${String(rr.length).padStart(4)}    ${pct(mean(rr.map((r) => r.raw.beat)))}       ${pct(mean(rr.map((r) => r.raw.down)))}        ${pct(lv('right') / rr.length)} / ${pct(lv('double') / rr.length)} / ${pct(lv('half') / rr.length)} / ${pct((rr.length - lv('right') - lv('double') - lv('half')) / rr.length)}`);
+  }
+  if (args.includes('--worst')) {
+    const w = rows.filter((r) => r.raw).map((r) => ({ ...r, d: r.raw.beat - r.beat })).sort((a, b) => b.d - a.d).slice(0, 14);
+    console.log('\nwhere the analysis loses most against the model alone (beat F: ours / model, tempo level)');
+    for (const r of w) console.log(`  ${r.file.padEnd(22)} ${pct(r.beat)} / ${pct(r.raw.beat)}   ${r.level} / ${r.raw.level}`);
   }
   return rows;
 }

@@ -13,6 +13,17 @@ export interface NowPlaying {
   duration: number; // s
   position: number; // s
   queue?: { i: number; title: string; artist: string; duration: number }[]; // Apple Music: rest of the current playlist
+  volume?: number; // 0..100
+  shuffle?: boolean;
+  repeat?: 'off' | 'one' | 'all'; // Spotify has no 'one'
+  loved?: boolean; // Apple Music
+  playlist?: string; // Apple Music: name of the playlist that is playing
+}
+
+export interface AppPlaylist {
+  id: string;
+  name: string;
+  smart: boolean;
 }
 
 export type DragDrop =
@@ -43,6 +54,10 @@ export interface NativeBridge {
   nowPlaying(withQueue: boolean): Promise<NowPlaying[]>;
   control(app: string, cmd: 'playpause' | 'next' | 'previous' | 'stop' | 'play'): Promise<void>;
   playQueueItem(app: string, index: number): Promise<void>;
+  /** seek (s), volume (0..100), shuffle / love ('0' | '1'), repeat, playPlaylist / addTo (Apple Music playlist id) */
+  controlValue(app: string, cmd: 'seek' | 'volume' | 'shuffle' | 'repeat' | 'love' | 'playPlaylist' | 'addTo', value: string): Promise<void>;
+  /** playlists made by the user in Apple Music; empty when it is not running */
+  musicPlaylists(): Promise<AppPlaylist[]>;
   /** OS file drags onto the window (the webview gets no HTML5 drop events for them) */
   onDragDrop(cb: (e: DragDrop) => void): void;
   toggleFullscreen(): Promise<void>;
@@ -95,6 +110,8 @@ function tauriBridge(): NativeBridge {
     nowPlaying: (withQueue) => invoke('now_playing', { withQueue }),
     control: (app, cmd) => invoke('control', { app, cmd }),
     playQueueItem: (app, index) => invoke('play_queue_item', { app, index }),
+    controlValue: (app, cmd, value) => invoke('control_value', { app, cmd, value }),
+    musicPlaylists: () => invoke('music_playlists'),
     onDragDrop(cb) {
       getCurrentWebview().onDragDropEvent((e) => {
         const p = e.payload as any;

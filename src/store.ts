@@ -1,13 +1,18 @@
-// Analyses of songs that were heard, kept between sessions (IndexedDB). Measurements only, no audio.
+// Kept between sessions (IndexedDB): analyses of songs that were heard (measurements only, no audio) and the
+// presets the user made in the editor.
 import type { HeardRecord } from './audio/heard';
 
-const DB = 'pulsedrop', STORE = 'heard', KEEP = 400;
+const DB = 'pulsedrop', STORE = 'heard', PRESETS = 'presets', KEEP = 400;
 let db: Promise<IDBDatabase> | null = null;
 
 function open() {
   db ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'key' }).createIndex('saved', 'saved');
+    const r = indexedDB.open(DB, 2);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: 'key' }).createIndex('saved', 'saved');
+      if (!d.objectStoreNames.contains(PRESETS)) d.createObjectStore(PRESETS, { keyPath: 'name' });
+    };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });
@@ -43,4 +48,22 @@ export async function saveHeard(rec: HeardRecord) {
 
 export async function countHeard() {
   return done((await open()).transaction(STORE).objectStore(STORE).count());
+}
+
+/** a preset made in the editor. base: the bundled preset its equations come from, '' when it has its own */
+export interface UserPreset {
+  name: string;
+  base: string;
+  preset: any;
+  saved: number;
+}
+
+export async function loadUserPresets(): Promise<UserPreset[]> {
+  return done((await open()).transaction(PRESETS).objectStore(PRESETS).getAll());
+}
+export async function saveUserPreset(rec: UserPreset) {
+  await done((await open()).transaction(PRESETS, 'readwrite').objectStore(PRESETS).put(rec));
+}
+export async function deleteUserPreset(name: string) {
+  await done((await open()).transaction(PRESETS, 'readwrite').objectStore(PRESETS).delete(name));
 }

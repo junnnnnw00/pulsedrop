@@ -7,7 +7,7 @@ export interface PresetInfo {
   i: number;
   name: string;
   author: string;
-  src: 'v2' | 'v3';
+  src: 'v2' | 'v3' | 'user'; // user: made in the preset editor
   packs: string[];
   shaders: boolean;
   // visual profile (0..1 ranks across the library); filled from profiling, else neutral
@@ -100,6 +100,40 @@ export class Library {
     }
     this.savePrefs();
     return this.ban.has(n);
+  }
+
+  /** bundled preset by name (never one the user made) */
+  bundled(name: string) {
+    const inf = this.info.find((x) => x.name === name && x.src !== 'user');
+    return inf ? this.presets[inf.i] : null;
+  }
+
+  /** add a preset made in the editor, or replace the one of that name; returns its index */
+  putUser(name: string, preset: any) {
+    const had = this.info.find((x) => x.name === name && x.src === 'user');
+    if (had) {
+      this.presets[had.i] = preset;
+      had.broken = false;
+      had.shaders = !!(preset.warp || preset.comp);
+      return had.i;
+    }
+    const i = this.presets.length;
+    this.presets.push(preset);
+    this.info.push({
+      i, name, author: '', src: 'user', packs: ['user'], shaders: !!(preset.warp || preset.comp),
+      motion: 0.5, lum: 0.5, sat: 0.5, detail: 0.5, react: 0.5, hue: 0.5, broken: false,
+    });
+    return i;
+  }
+
+  /** take a user preset out of use (its place in the list stays until the app restarts) */
+  dropUser(i: number) {
+    const inf = this.info[i];
+    if (!inf || inf.src !== 'user') return;
+    inf.broken = true;
+    this.fav.delete(inf.name);
+    this.ban.delete(inf.name);
+    inf.name = `\u0000${inf.name}`; // frees the name
   }
 
   /** mark a preset as unusable for this session (runtime error) */

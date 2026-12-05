@@ -49,7 +49,8 @@ Pulsedrop keeps the presets exactly as their authors wrote them and adds a beat 
 - **No hitches.** The next preset's shaders compile in the background (`KHR_parallel_shader_compile`) and are committed on the downbeat. A per-frame canvas copy and a GPU program leak in the engine are patched out, and resolution adapts to hold the frame rate.
 - **Milkdrop's own audio variables, sharper.** `bass/mid/treb` keep Milkdrop's scale (≈1.0 on average), so presets behave as authored. The *beat boost* slider adds zoom, rotation and warp pulses on top; at 0% you get stock Milkdrop.
 - **System audio without a share dialog.** In the desktop apps: a Core Audio process tap on macOS 14.2+, WASAPI loopback on Windows. In the browser: screen-share audio (Chrome/Edge).
-- **Winamp, properly.** Windowshade bar with spectrum, scrolling title, beat LEDs and BPM. Playlist editor with folders, drag-to-reorder, shuffle/repeat and M3U. `Z X C V B` transport keys. In the Mac app: the song playing in Apple Music or Spotify, plus the Apple Music queue.
+- **Winamp, properly.** Windowshade bar with spectrum, scrolling title, beat LEDs and BPM. Playlist editor with folders, drag-to-reorder, shuffle/repeat and M3U. `Z X C V B` transport keys. In the Mac app: the song playing in Apple Music or Spotify, with seek, volume, shuffle and repeat for both, and for Apple Music the queue, playlists and the love button.
+- **Make your own presets.** The editor (`D`) changes a preset while it runs: sliders for motion, image, waveform and borders, Milkdrop equations, and the warp and composite shaders. A mistake shows the error and leaves the picture alone. Save it to your list, or export it as a file to share.
 - **Always on top, any size.** Pin the app window above everything (`A`), shrink it to a 400×225 mini player (`M`), and the bar folds into one row. On the web, `A` opens picture-in-picture.
 - **Touch it.** Tap to burst, drag to pull the vortex around, pinch to zoom, twist to spin, double-tap for the next preset.
 - **Song → video.** The exporter analyzes the whole track first (dynamic-programming beat tracking, downbeats, section boundaries), gives each section its own scene, and renders every frame from the audio at that exact timestamp. H.264 with AAC or Opus, 16:9 / 9:16 / 1:1, up to 4K60.
@@ -360,7 +361,8 @@ Pulsedrop's own code is MIT.
 - **곡에 맞는 장면.** 모든 프리셋을 헤드리스로 렌더링해 움직임, 밝기, 채도, 디테일, 비트 반응, 색상을 측정해 뒀습니다. 디렉터는 곡의 에너지와 밝기에 맞춰 고르고, 프레이즈와 섹션 경계에서 바꾸고, 드롭에서는 하드컷합니다.
 - **끊김 없음.** 다음 프리셋 셰이더는 백그라운드에서 미리 컴파일해 두었다가 다운비트에 맞춰 바꿉니다.
 - **공유 창 없는 시스템 오디오.** 앱에서는 macOS 14.2+ Core Audio 프로세스 탭, Windows는 WASAPI 루프백으로 바로 받습니다.
-- **진짜 Winamp처럼.** 윈도셰이드 바, 플레이리스트 편집(폴더, 드래그 정렬, 셔플/반복, M3U), `Z X C V B` 키. Mac 앱은 Apple Music/Spotify 곡 제목과 Apple Music 다음 곡 목록도 보여 줍니다.
+- **진짜 Winamp처럼.** 윈도셰이드 바, 플레이리스트 편집(폴더, 드래그 정렬, 셔플/반복, M3U), `Z X C V B` 키. Mac 앱은 Apple Music/Spotify에서 재생 중인 곡을 보여 주고 탐색, 볼륨, 셔플, 반복을 조작합니다. Apple Music은 다음 곡 목록, 재생 목록, 좋아요까지 됩니다.
+- **프리셋을 직접 만듭니다.** 편집기(`D`)에서 재생 중인 프리셋을 바로 고칩니다. 움직임·화면·파형·테두리는 슬라이더로, 나머지는 Milkdrop 수식과 워프·합성 셰이더로. 틀리면 오류만 뜨고 화면은 그대로입니다. 내 목록에 저장하거나 파일로 내보내 공유할 수 있습니다.
 - **항상 위에, 원하는 크기로.** `A`로 다른 앱 위에 고정, `M`으로 400×225 미니 크기. 작은 창에서는 바가 한 줄로 접힙니다. 웹에서는 `A`가 화면 속 화면입니다.
 - **곡 → 영상.** 곡 전체를 먼저 분석(DP 비트 트래킹, 다운비트, 섹션)하고 섹션마다 장면을 골라 프레임마다 정확한 시점의 오디오로 렌더링합니다. H.264 + AAC/Opus, 16:9·9:16·1:1, 최대 4K60.
 - **영어/한국어.** 시스템 언어를 따르고 OPTIONS에서 바꿀 수 있습니다.

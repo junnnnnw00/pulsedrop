@@ -1,14 +1,14 @@
 {
  "beats": {
   "clips": 120,
-  "beatF": 84,
-  "downF": 65,
+  "beatF": 85,
+  "downF": 66,
   "rawBeatF": 86,
   "rawDownF": 66,
-  "levelRight": 82,
+  "levelRight": 86,
   "levelDouble": 7,
-  "levelHalf": 9,
-  "meterRight": 90
+  "levelHalf": 5,
+  "meterRight": 91
  },
  "liveTrace": {
   "truth": 71,

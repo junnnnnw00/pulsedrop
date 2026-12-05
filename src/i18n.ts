@@ -6,6 +6,16 @@ export type Lang = 'en' | 'ko';
 export type LangSetting = 'auto' | Lang;
 
 const EN: Record<string, string> = {
+  '프리셋 편집기 (D)': 'Preset editor (D)',
+  '프리셋 편집기': 'Preset editor',
+  // ---- Apple Music / Spotify
+  'Apple Music에서 이 곡에 좋아요': 'Love this song in Apple Music',
+  'Apple Music 재생 목록 틀기': 'Play an Apple Music playlist',
+  '지금 곡을 Apple Music 재생 목록에 넣기': 'Add this song to an Apple Music playlist',
+  '재생 목록 틀기…': 'Play a playlist…',
+  '이 곡을 재생 목록에 넣기…': 'Add this song to a playlist…',
+  '‘{name}’에 넣었습니다.': 'Added to “{name}”.',
+  '넣지 못했습니다. 보관함에 있는 곡만 재생 목록에 넣을 수 있습니다.': 'Could not add it. Only songs in your library can go into a playlist.',
   // ---- bar
   '비주얼라이저': 'Visualizer',
   '끌어서 옮기기': 'Drag to move',
