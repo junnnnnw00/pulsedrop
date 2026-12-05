@@ -1,4 +1,4 @@
-# Web version → GitHub Pages (Settings › Pages › Source: GitHub Actions)
+# Website (site/) at the root and the web version under app/ → GitHub Pages (Settings › Pages › Source: GitHub Actions)
 name: Web (GitHub Pages)
 on:
   push:
@@ -24,9 +24,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: node scripts/build-site.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: dist-site
   deploy:
     needs: build
     runs-on: ubuntu-latest

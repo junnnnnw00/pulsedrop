@@ -9,7 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://junnnnnw00.github.io/pulsedrop/"><b>Open in the browser</b></a> ·
+  <a href="https://junnnnnw00.github.io/pulsedrop/"><b>Website</b></a> ·
+  <a href="https://junnnnnw00.github.io/pulsedrop/app/"><b>Open in the browser</b></a> ·
   <a href="https://github.com/junnnnnw00/pulsedrop/releases/latest"><b>Download for macOS / Windows</b></a> ·
   <a href="#hack-on-it">Hack on it</a> ·
   <a href="#한국어">한국어</a>
@@ -73,7 +74,7 @@ Pulsedrop keeps the presets exactly as their authors wrote them and adds a beat 
 
 | | |
 |---|---|
-| **Web** | [junnnnnw00.github.io/pulsedrop](https://junnnnnw00.github.io/pulsedrop/). Works offline too: download `Pulsedrop.html` from Releases, one self-contained file. |
+| **Web** | [junnnnnw00.github.io/pulsedrop/app](https://junnnnnw00.github.io/pulsedrop/app/). Works offline too: download `Pulsedrop.html` from Releases, one self-contained file. |
 | **macOS** 13+ | `Pulsedrop-x.y.z-mac-universal.dmg` (Apple Silicon + Intel). System audio needs macOS 14.2+. |
 | **Windows** 10/11 | `Pulsedrop-x.y.z-windows-x64-setup.exe`, or `-portable.exe` to run without installing. |
 
@@ -345,7 +346,7 @@ Pulsedrop's own code is MIT.
 
 **Milkdrop 프리셋 1,829개를 박자에 맞춰 돌리는 뮤직 비주얼라이저.** Winamp 스킨, 실시간 비트 트래커, 장면을 고르는 디렉터, 곡을 영상으로 뽑는 렌더러가 들어 있습니다. 웹, macOS, Windows에서 돌아가고, 프런트엔드는 TypeScript 하나에 백엔드는 작은 Rust입니다.
 
-[브라우저에서 열기](https://junnnnnw00.github.io/pulsedrop/) · [macOS / Windows 다운로드](https://github.com/junnnnnw00/pulsedrop/releases/latest)
+[웹사이트](https://junnnnnw00.github.io/pulsedrop/ko/) · [브라우저에서 열기](https://junnnnnw00.github.io/pulsedrop/app/) · [macOS / Windows 다운로드](https://github.com/junnnnnw00/pulsedrop/releases/latest)
 
 ### 뭐가 다른가
 

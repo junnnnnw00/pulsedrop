@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulsedrop: 박자를 아는 Milkdrop 음악 비주얼라이저 (웹, macOS, Windows)</title>
+<meta name="description" content="Winamp 시절 Milkdrop 프리셋 1,829개를 담은 무료 오픈소스 음악 비주얼라이저. 비트, 마디, 곡 구간을 추적하고 Spotify, Apple Music 등 어떤 소리와도 함께 쓰며 영상으로 내보낼 수 있습니다.">
+<link rel="canonical" href="https://junnnnnw00.github.io/pulsedrop/ko/">
+<link rel="alternate" hreflang="en" href="https://junnnnnw00.github.io/pulsedrop/">
+<link rel="alternate" hreflang="ko" href="https://junnnnnw00.github.io/pulsedrop/ko/">
+<link rel="alternate" hreflang="x-default" href="https://junnnnnw00.github.io/pulsedrop/">
+<link rel="icon" href="../favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="../favicon.png">
+<meta name="theme-color" content="#14141d">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pulsedrop">
+<meta property="og:title" content="Pulsedrop: 박자를 아는 Milkdrop">
+<meta property="og:description" content="Winamp 시절 프리셋 1,829개와 마디 선을 아는 비트 트래커. 무료 오픈소스, 웹·macOS·Windows.">
+<meta property="og:url" content="https://junnnnnw00.github.io/pulsedrop/ko/">
+<meta property="og:image" content="https://junnnnnw00.github.io/pulsedrop/img/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Pulsedrop showing the Milkdrop preset 'martin - the Dome ps2' with a Winamp-style control bar reading 128 BPM">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:locale:alternate" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="../fonts/silkscreen-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Pulsedrop",
+  "description": "Winamp 시절 Milkdrop 프리셋 1,829개를 담고 비트, 마디, 박자표, 곡 구간을 추적하는 음악 비주얼라이저. 브라우저와 macOS, Windows 앱으로 실행되며 영상으로 내보낼 수 있습니다.",
+  "url": "https://junnnnnw00.github.io/pulsedrop/ko/",
+  "image": "https://junnnnnw00.github.io/pulsedrop/img/og.jpg",
+  "screenshot": "https://junnnnnw00.github.io/pulsedrop/img/hero.webp",
+  "applicationCategory": "MultimediaApplication",
+  "applicationSubCategory": "Music visualizer",
+  "operatingSystem": "Web browser, macOS 13 or later, Windows 10, Windows 11",
+  "softwareVersion": "{{VERSION}}",
+  "dateModified": "{{DATE}}",
+  "downloadUrl": "https://github.com/junnnnnw00/pulsedrop/releases/latest",
+  "installUrl": "https://junnnnnw00.github.io/pulsedrop/app/",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "inLanguage": ["en", "ko"],
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "author": { "@type": "Person", "name": "Junwoo Hong", "url": "https://github.com/junnnnnw00" },
+  "sameAs": "https://github.com/junnnnnw00/pulsedrop"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    { "@type": "Question", "name": "Pulsedrop은 무료인가요?", "acceptedAnswer": { "@type": "Answer", "text": "네. MIT 라이선스의 무료 오픈소스입니다. 계정도, 광고도, 유료 요금제도 없습니다." } },
+    { "@type": "Question", "name": "Spotify나 Apple Music과 같이 쓸 수 있나요?", "acceptedAnswer": { "@type": "Answer", "text": "네. 데스크톱 앱은 컴퓨터에서 나는 소리를 그대로 듣기 때문에 어떤 플레이어든 됩니다. Mac 앱은 Spotify와 Apple Music의 곡 제목을 보여 주고 재생도 제어합니다. 브라우저에서는 Chrome이나 Edge에서 탭 또는 화면을 오디오와 함께 공유하면 됩니다." } },
+    { "@type": "Question", "name": "원래 Milkdrop 프리셋 그대로인가요?", "acceptedAnswer": { "@type": "Answer", "text": "네. butterchurn 모음에 들어 있는 프리셋 1,829개를 Geiss, Rovastar, Flexi, Martin, Zylot 등 원작자가 쓴 그대로 실행합니다." } },
+    { "@type": "Question", "name": "음악이 어딘가로 업로드되나요?", "acceptedAnswer": { "@type": "Answer", "text": "아니요. 비트를 찾는 신경망을 포함해 모든 분석이 내 기기에서 돌아갑니다. Pulsedrop에는 서버가 없습니다." } },
+    { "@type": "Question", "name": "뮤직비디오를 만들 수 있나요?", "acceptedAnswer": { "@type": "Answer", "text": "네. 음원 파일을 넣으면 16:9, 9:16, 1:1 비율의 H.264 영상을 최대 4K 60프레임으로 만들어 줍니다." } },
+    { "@type": "Question", "name": "Winamp의 Milkdrop, projectM, butterchurn과 무엇이 다른가요?", "acceptedAnswer": { "@type": "Answer", "text": "이들은 저음, 중음, 고음의 크기에 반응하고 프리셋을 타이머로 바꿉니다. Pulsedrop은 다음 박을 예측하는 비트 트래커, 마디 길이와 박자표 추정, 곡 구간 인식을 더해 그 정보로 프리셋을 고르고 바꾸는 시점을 정합니다." } }
+  ]
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="name" href="./"><img src="../img/icon-256.png" width="24" height="24" alt="">PULSEDROP</a>
+  <a href="../app/">브라우저에서 열기</a>
+  <a href="https://github.com/junnnnnw00/pulsedrop/releases/latest">다운로드</a>
+  <a href="https://github.com/junnnnnw00/pulsedrop">GitHub</a>
+  <a href="../" lang="en" hreflang="en">English</a>
+</header>
+
+<main>
+<section class="win hero">
+  <div class="bar"><p>Pulsedrop</p></div>
+  <div class="pane">
+    <h1>박자를 아는 Milkdrop.</h1>
+    <p class="lede">Pulsedrop은 Winamp 시절의 Milkdrop 프리셋 1,829개를 틀면서, 음악을 연주자처럼 듣는 음악 비주얼라이저입니다. 다음 박이 어디에 떨어지는지, 한 마디가 몇 박인지, 후렴이 언제 돌아오는지 알고 그 순간에 화면을 바꿉니다.</p>
+    <div class="cta">
+      <a class="btn go" href="../app/">브라우저에서 바로 열기</a>
+      <a class="btn" href="https://github.com/junnnnnw00/pulsedrop/releases/latest">macOS · Windows용 다운로드</a>
+      <small>무료 오픈소스. 계정 없음, 업로드 없음.</small>
+    </div>
+  </div>
+  <div class="shot">
+    <img src="../img/hero.webp" srcset="../img/hero-800.webp 800w, ../img/hero.webp 1440w" sizes="(max-width: 1080px) 100vw, 1034px" width="1440" height="900" fetchpriority="high"
+      alt="전체 화면의 Pulsedrop: 물 위로 주황빛이 번지는 Milkdrop 프리셋 'martin - the Dome ps2'와, 스펙트럼·곡 제목·박자 LED·128 BPM을 보여 주는 Winamp풍 컨트롤 바">
+  </div>
+  <div class="pane">
+    <div class="lcd" style="margin-top:0" aria-label="한눈에 보기">
+      <div><b>1829 presets</b><span>Geiss, Rovastar, Flexi, Martin, Zylot 등 Milkdrop 커뮤니티의 프리셋</span></div>
+      <div><b>3/4 5/4 7/8 12/8</b><span>마디 길이를 4박으로 가정하지 않고 직접 잽니다</span></div>
+      <div><b>0 uploads</b><span>신경망을 포함한 비트 분석이 전부 내 기기에서 돕니다</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="win" id="why">
+  <div class="bar"><h2>만든 이유</h2></div>
+  <div class="pane">
+    <p>Milkdrop은 역대 최고의 음악 비주얼라이저였지만 박이 어디인지는 끝내 몰랐습니다. 프리셋은 저음, 중음, 고음이 얼마나 큰지에만 반응해서, 음악과 함께 움직이기보다 큰 소리에 움찔합니다. 프리셋 전환은 타이머로 이뤄져서 프레이즈 한가운데에서 바뀌곤 합니다.</p>
+    <p>Pulsedrop은 모든 프리셋을 원작자가 쓴 그대로 두고 빠져 있던 것을 더했습니다. 다음 박을 예측하는 비트 시계, 곡에 맞는 장면을 고르는 연출, 첫 박에 맞춰 들어오는 전환입니다. 스킨은 2001년처럼 생겼습니다.</p>
+  </div>
+</section>
+
+<section class="win" id="hears">
+  <div class="bar"><h2>무엇을 듣는가</h2></div>
+  <div class="pane cols">
+    <div>
+      <h3>박을, 울리기 전에</h3>
+      <p>JKU 린츠의 작은 신경망 두 개(Beat This!, Beat This! Live)가 박과 첫 박을 찾습니다. 위상 고정 시계가 이를 예측으로 바꿔서, 화면의 펄스가 킥보다 늦지 않고 킥과 함께 옵니다.</p>
+      <h3>4박자가 아닌 음악</h3>
+      <p>왈츠, 5/4, 2+2+3이나 3+2+2로 나뉘는 7/8, 9/8, 12/8 셔플. 화면의 박자 LED는 그 마디의 박 수만큼 켜집니다.</p>
+      <p class="meters">3/4 · 5/4 · 6/8 · 7/8 · 9/8 · 12/8</p>
+      <h3>벌스, 코러스, 드롭</h3>
+      <p>곡의 구간을 마디 단위로 찾습니다. 한 장면은 프레이즈가 끝날 때까지 유지되고, 음악이 실제로 달라지면 새 장면이 나오며, 같은 구간이 돌아오면 그때의 장면도 돌아옵니다. 드롭에서는 컷으로 바뀝니다.</p>
+      <h3>곡에 어울리는 장면</h3>
+      <p>모든 프리셋을 미리 렌더링해 움직임, 밝기, 색, 박에 대한 반응을 재 두었습니다. 조용한 대목에는 차분한 그림이, 시끄러운 대목에는 바쁜 그림이 나옵니다.</p>
+    </div>
+    <figure>
+      <div class="shot"><video src="../img/demo.mp4" poster="../img/demo-poster.jpg" width="432" height="243" autoplay muted loop playsinline preload="none" aria-label="내보낸 영상: 조용한 인트로가 박에 맞춰 숨 쉬다가 드롭에서 화면이 컷으로 바뀐다"></video></div>
+      <figcaption>128 BPM 테스트 곡을 영상으로 내보낸 결과. 인트로는 숨 쉬듯 움직이고, 드롭에서 컷으로 바뀐 뒤 킥마다 반응합니다.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="win" id="sources">
+  <div class="bar"><h2>쓰던 플레이어 그대로</h2></div>
+  <div class="pane">
+    <p>Pulsedrop은 갈아타야 하는 음악 플레이어가 아닙니다. Spotify, Apple Music, YouTube 등 쓰던 것으로 계속 들으면 Pulsedrop이 옆에서 같이 듣습니다.</p>
+    <div class="scroll">
+    <table>
+      <thead><tr><th></th><th>브라우저</th><th>macOS 앱</th><th>Windows 앱</th></tr></thead>
+      <tbody>
+        <tr><th>컴퓨터에서 나는 모든 소리</th><td>탭이나 화면을 오디오와 함께 공유 (Chrome, Edge)</td><td>바로 가능, macOS 14.2 이상</td><td>바로 가능</td></tr>
+        <tr><th>곡 제목과 재생 컨트롤</th><td>없음</td><td>Spotify, Apple Music</td><td>없음</td></tr>
+        <tr><th>마이크, 오디오 인터페이스</th><td>가능</td><td>가능</td><td>가능</td></tr>
+        <tr><th>내 음원 파일과 재생목록</th><td>가능</td><td>가능, 기억됨</td><td>가능, 기억됨</td></tr>
+        <tr><th>다른 창 위에 항상 표시</th><td>PIP(화면 속 화면)</td><td>고정, 모든 Space에서</td><td>고정</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <figure>
+      <div class="shot" style="max-width:520px"><img src="../img/mini.webp" width="800" height="450" loading="lazy" alt="400×225 크기의 미니 창으로 줄인 Pulsedrop과 한 줄짜리 컨트롤 바"></div>
+      <figcaption>미니 모드. 창을 줄여 편집기 위에 고정해 두고 하던 일을 계속하세요.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="win" id="video">
+  <div class="bar"><h2>노래를 영상으로</h2></div>
+  <div class="pane cols">
+    <div>
+      <p>음원 파일을 넣으면 뮤직비디오를 만들어 줍니다. 먼저 곡 전체를 듣고 템포와 구간을 파악한 다음, 구간마다 장면을 배정하고 모든 프레임을 그 시점의 소리로 렌더링합니다.</p>
+      <ul>
+        <li>16:9, 릴스·쇼츠용 9:16, 1:1</li>
+        <li>최대 4K 60프레임</li>
+        <li>H.264 영상에 AAC 또는 Opus 오디오</li>
+        <li>브라우저든 앱이든 내 컴퓨터에서 렌더링</li>
+      </ul>
+    </div>
+    <figure>
+      <div class="shot"><img src="../img/export-800.webp" srcset="../img/export-800.webp 800w, ../img/export.webp 1440w" sizes="(max-width: 760px) 100vw, 500px" width="1440" height="900" loading="lazy" alt="영상 내보내기를 마친 Pulsedrop의 내보내기 창: 128 BPM, 구간 2개, 장면 2개, 컷 1번"></div>
+      <figcaption>내보내기 창은 곡에서 찾아낸 것을 알려 줍니다.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="win" id="presets">
+  <div class="bar"><h2>프리셋 전체 수록</h2></div>
+  <div class="shot"><img src="../img/presets.webp" srcset="../img/presets-800.webp 800w, ../img/presets.webp 1612w" sizes="(max-width: 1080px) 100vw, 1034px" width="1612" height="683" loading="lazy" alt="drugsincombat, LuxXx, Flexi, Martin, Fumbling_Foo, Zylot, Eo.S.와 Phat, Hexcollie, raron, Geiss가 만든 Milkdrop 프리셋 열두 개"></div>
+  <div class="pane cols">
+    <div>
+      <p>Milkdrop 2의 WebGL 구현인 <a href="https://github.com/jberg/butterchurn">butterchurn</a>에 딸린 프리셋 팩을 전부 합치고 중복을 걸러 냈습니다. 이름이나 제작자로 검색하고, 즐겨찾기에 넣고, 싫은 것은 차단하고, 하나만 고정해 둘 수도 있습니다.</p>
+      <p>Milkdrop의 조작법도 그대로입니다. 같은 단축키, 화면에 뜨는 프리셋 이름, 그리고 0으로 내리면 원래 Milkdrop 반응이 되는 비트 부스트 슬라이더가 있습니다.</p>
+    </div>
+    <figure>
+      <div class="shot"><img src="../img/player-800.webp" srcset="../img/player-800.webp 800w, ../img/player.webp 1440w" sizes="(max-width: 760px) 100vw, 500px" width="1440" height="900" loading="lazy" alt="비주얼 위에 뜬 Winamp풍 재생목록 편집기와 Milkdrop 프리셋 목록"></div>
+      <figcaption>Winamp풍 재생목록 편집기와 프리셋 목록.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="win" id="get">
+  <div class="bar"><h2>Pulsedrop 받기</h2></div>
+  <div class="pane">
+    <div class="scroll">
+    <table>
+      <tbody>
+        <tr><th>웹</th><td><a href="../app/">브라우저에서 Pulsedrop 열기</a>. Chrome과 Edge는 탭이나 시스템 소리를 잡을 수 있습니다. Safari와 Firefox에서는 파일과 마이크로 쓸 수 있습니다.</td></tr>
+        <tr><th>macOS 13 이상</th><td><a href="https://github.com/junnnnnw00/pulsedrop/releases/latest">.dmg 다운로드</a> (Apple Silicon, Intel 공용). 시스템 소리를 들으려면 macOS 14.2가 필요합니다.</td></tr>
+        <tr><th>Windows 10, 11</th><td><a href="https://github.com/junnnnnw00/pulsedrop/releases/latest">설치 파일 다운로드</a>, 또는 설치 없이 실행하는 포터블 .exe.</td></tr>
+        <tr><th>오프라인</th><td>릴리스 페이지의 <code>Pulsedrop.html</code>은 웹 버전 전체가 담긴 파일 하나입니다.</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <details>
+      <summary>macOS에서 처음 실행할 때</summary>
+      <p>Apple 공증을 받지 않은 앱이라 처음에는 macOS가 실행을 막습니다.</p>
+      <ol>
+        <li>Pulsedrop을 응용 프로그램 폴더로 옮기고 엽니다.</li>
+        <li>시스템 설정 › 개인정보 보호 및 보안에서 "그래도 열기"를 누릅니다.</li>
+        <li>"이 Mac에서 나는 소리"를 고르고 시스템 오디오 녹음을 허용합니다.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>Windows에서 처음 실행할 때</summary>
+      <p>서명되지 않은 설치 파일이라 SmartScreen 경고가 뜹니다.</p>
+      <ol>
+        <li>"추가 정보"를 누른 다음 "실행"을 누릅니다.</li>
+        <li>"이 PC에서 나는 소리"를 고릅니다. 다른 설정은 필요 없습니다.</li>
+      </ol>
+    </details>
+  </div>
+</section>
+
+<section class="win" id="faq">
+  <div class="bar"><h2>자주 묻는 질문</h2></div>
+  <div class="pane">
+    <h3>Pulsedrop은 무료인가요?</h3>
+    <p>네. MIT 라이선스의 무료 오픈소스입니다. 계정도, 광고도, 유료 요금제도 없습니다.</p>
+    <h3>Spotify나 Apple Music과 같이 쓸 수 있나요?</h3>
+    <p>네. 데스크톱 앱은 컴퓨터에서 나는 소리를 그대로 듣기 때문에 어떤 플레이어든 됩니다. Mac 앱은 Spotify와 Apple Music의 곡 제목을 보여 주고 재생도 제어합니다. 브라우저에서는 Chrome이나 Edge에서 탭 또는 화면을 오디오와 함께 공유하면 됩니다.</p>
+    <h3>원래 Milkdrop 프리셋 그대로인가요?</h3>
+    <p>네. butterchurn 모음에 들어 있는 프리셋 1,829개를 Geiss, Rovastar, Flexi, Martin, Zylot 등 원작자가 쓴 그대로 실행합니다.</p>
+    <h3>음악이 어딘가로 업로드되나요?</h3>
+    <p>아니요. 비트를 찾는 신경망을 포함해 모든 분석이 내 기기에서 돌아갑니다. Pulsedrop에는 서버가 없습니다.</p>
+    <h3>뮤직비디오를 만들 수 있나요?</h3>
+    <p>네. 음원 파일을 넣으면 16:9, 9:16, 1:1 비율의 H.264 영상을 최대 4K 60프레임으로 만들어 줍니다.</p>
+    <h3>Winamp의 Milkdrop, projectM, butterchurn과 무엇이 다른가요?</h3>
+    <p>이들은 저음, 중음, 고음의 크기에 반응하고 프리셋을 타이머로 바꿉니다. Pulsedrop은 다음 박을 예측하는 비트 트래커, 마디 길이와 박자표 추정, 곡 구간 인식을 더해 그 정보로 프리셋을 고르고 바꾸는 시점을 정합니다.</p>
+    <h3>특이한 음악도 잘 따라가나요?</h3>
+    <p>박이 일정한 음악은 흔한 박자든 변박이든 잘 따라갑니다. 앰비언트나 자유 템포처럼 박이 없는 음악에서는 들리는 소리에 반응하는 방식으로 돌아갑니다. 마디마다 박자가 바뀌는 곡은 실시간으로 들을 때 평균으로 뭉개집니다. 측정 결과와 알려진 한계는 <a href="https://github.com/junnnnnw00/pulsedrop#readme">README</a>에 있습니다.</p>
+  </div>
+</section>
+
+<section class="win" id="source">
+  <div class="bar"><h2>개발자에게</h2></div>
+  <div class="pane">
+    <p>웹은 TypeScript, WebGL 2, WebAssembly로, 데스크톱 앱은 Tauri 2와 약 600줄의 Rust로 만들었습니다. 비트 모델은 onnxruntime-web으로 Web Worker에서 돕니다. 비트 시계, 박자표 추정, 구간 인식, 프리셋 연출의 원리는 README에 자세히 적어 두었고, 테스트는 합성 음악과 실제 음악으로 돌립니다.</p>
+    <div class="cta">
+      <a class="btn" href="https://github.com/junnnnnw00/pulsedrop">GitHub에서 소스 보기</a>
+      <a class="btn" href="https://github.com/junnnnnw00/pulsedrop/issues">문제 알리기</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>Pulsedrop {{VERSION}}은 MIT 라이선스입니다. Jordan Berg의 <a href="https://github.com/jberg/butterchurn">butterchurn</a>, JKU 린츠 Institute of Computational Perception의 <a href="https://github.com/CPJKU/beat_this">Beat This!</a>와 <a href="https://github.com/CPJKU/beat_this_live">Beat This! Live</a>, <a href="https://github.com/Vanilagy/mediabunny">mediabunny</a>를 바탕으로 만들었습니다. 프리셋의 권리는 각 제작자에게 있습니다. Milkdrop은 Ryan Geiss가 만들었고 Winamp는 해당 권리자의 상표입니다. Pulsedrop은 어느 쪽과도 관련이 없습니다.</p>
+</footer>
+
+</div>
+<script>if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.querySelectorAll('video').forEach(function (v) { v.removeAttribute('autoplay'); v.pause(); v.controls = true; });</script>
+</body>
+</html>

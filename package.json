@@ -6,6 +6,7 @@
   "description": "Milkdrop presets, beat-synced. A Winamp-style music visualizer for the web, macOS and Windows.",
   "scripts": {
     "dev": "node scripts/copy-ort.mjs && vite",
+    "site": "npm run build && node scripts/build-site.mjs",
     "build": "node scripts/copy-ort.mjs && vite build",
     "typecheck": "tsc -p .",
     "test": "tsx test/beat.test.ts && tsx test/meter.test.ts && tsx test/model.test.ts",

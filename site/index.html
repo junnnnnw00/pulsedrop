@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulsedrop: Milkdrop music visualizer for web, Mac and Windows</title>
+<meta name="description" content="Free, open-source Milkdrop visualizer with 1,829 classic Winamp presets. Follows beats, bars and song sections, works with Spotify or any audio, exports video.">
+<link rel="canonical" href="https://junnnnnw00.github.io/pulsedrop/">
+<link rel="alternate" hreflang="en" href="https://junnnnnw00.github.io/pulsedrop/">
+<link rel="alternate" hreflang="ko" href="https://junnnnnw00.github.io/pulsedrop/ko/">
+<link rel="alternate" hreflang="x-default" href="https://junnnnnw00.github.io/pulsedrop/">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="favicon.png">
+<meta name="theme-color" content="#14141d">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pulsedrop">
+<meta property="og:title" content="Pulsedrop: Milkdrop, on the beat">
+<meta property="og:description" content="1,829 classic Winamp presets with a beat tracker that knows where the bar line is. Free and open source, for the browser, macOS and Windows.">
+<meta property="og:url" content="https://junnnnnw00.github.io/pulsedrop/">
+<meta property="og:image" content="https://junnnnnw00.github.io/pulsedrop/img/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Pulsedrop showing the Milkdrop preset 'martin - the Dome ps2' with a Winamp-style control bar reading 128 BPM">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="ko_KR">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/silkscreen-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Pulsedrop",
+  "description": "A Milkdrop music visualizer with 1,829 classic Winamp presets that tracks beats, bar lines, meter and song sections. Runs in the browser and as a desktop app for macOS and Windows, and exports videos.",
+  "url": "https://junnnnnw00.github.io/pulsedrop/",
+  "image": "https://junnnnnw00.github.io/pulsedrop/img/og.jpg",
+  "screenshot": "https://junnnnnw00.github.io/pulsedrop/img/hero.webp",
+  "applicationCategory": "MultimediaApplication",
+  "applicationSubCategory": "Music visualizer",
+  "operatingSystem": "Web browser, macOS 13 or later, Windows 10, Windows 11",
+  "softwareVersion": "{{VERSION}}",
+  "dateModified": "{{DATE}}",
+  "downloadUrl": "https://github.com/junnnnnw00/pulsedrop/releases/latest",
+  "installUrl": "https://junnnnnw00.github.io/pulsedrop/app/",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "inLanguage": ["en", "ko"],
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "author": { "@type": "Person", "name": "Junwoo Hong", "url": "https://github.com/junnnnnw00" },
+  "sameAs": "https://github.com/junnnnnw00/pulsedrop"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    { "@type": "Question", "name": "Is Pulsedrop free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Pulsedrop is free and open source under the MIT license. There are no accounts, ads or paid tiers." } },
+    { "@type": "Question", "name": "Does it work with Spotify and Apple Music?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The desktop apps listen to whatever the computer is playing, so any player works. The Mac app also shows the song title from Spotify or Apple Music and can control playback. In the browser, share a tab or the screen with audio in Chrome or Edge." } },
+    { "@type": "Question", "name": "Are these the original Milkdrop presets?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Pulsedrop runs 1,829 presets from the butterchurn collections, written by Geiss, Rovastar, Flexi, Martin, Zylot and many others, exactly as their authors wrote them. Butterchurn is a WebGL implementation of Milkdrop 2." } },
+    { "@type": "Question", "name": "Does my music get uploaded anywhere?", "acceptedAnswer": { "@type": "Answer", "text": "No. All analysis, including the beat-tracking neural networks, runs on your own device. Pulsedrop has no server." } },
+    { "@type": "Question", "name": "Can I make a music video with it?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Drop in an audio file and Pulsedrop renders an H.264 video in 16:9, 9:16 or 1:1, up to 4K at 60 frames per second, with scene changes placed on the song's sections." } },
+    { "@type": "Question", "name": "How is it different from Winamp's Milkdrop, projectM or butterchurn?", "acceptedAnswer": { "@type": "Answer", "text": "Those react to how loud the bass, mids and treble are and change presets on a timer. Pulsedrop adds a beat tracker that predicts the next beat, estimates the bar length and meter, finds song sections, and uses all of that to choose presets and to time the changes." } }
+  ]
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="name" href="./"><img src="img/icon-256.png" width="24" height="24" alt="">PULSEDROP</a>
+  <a href="app/">Open in browser</a>
+  <a href="https://github.com/junnnnnw00/pulsedrop/releases/latest">Download</a>
+  <a href="https://github.com/junnnnnw00/pulsedrop">GitHub</a>
+  <a href="ko/" lang="ko" hreflang="ko">한국어</a>
+</header>
+
+<main>
+<section class="win hero">
+  <div class="bar"><p>Pulsedrop</p></div>
+  <div class="pane">
+    <h1>Milkdrop, finally on the beat.</h1>
+    <p class="lede">Pulsedrop is a music visualizer that plays 1,829 classic Milkdrop presets from the Winamp years and listens the way a musician does. It knows where the next beat lands, how long the bar is and when the chorus comes back, and it changes the picture at those moments.</p>
+    <div class="cta">
+      <a class="btn go" href="app/">Open in your browser</a>
+      <a class="btn" href="https://github.com/junnnnnw00/pulsedrop/releases/latest">Download for macOS or Windows</a>
+      <small>Free and open source. No account, nothing uploaded.</small>
+    </div>
+  </div>
+  <div class="shot">
+    <img src="img/hero.webp" srcset="img/hero-800.webp 800w, img/hero.webp 1440w" sizes="(max-width: 1080px) 100vw, 1034px" width="1440" height="900" fetchpriority="high"
+      alt="Pulsedrop full screen: the Milkdrop preset 'martin - the Dome ps2' glowing orange over water, with a Winamp-style control bar showing a spectrum, the song title, beat LEDs and 128 BPM">
+  </div>
+  <div class="pane">
+    <div class="lcd" style="margin-top:0" aria-label="At a glance">
+      <div><b>1829 presets</b><span>Geiss, Rovastar, Flexi, Martin, Zylot and the rest of the Milkdrop community</span></div>
+      <div><b>3/4 5/4 7/8 12/8</b><span>The bar length is measured, not assumed to be four</span></div>
+      <div><b>0 uploads</b><span>Beat tracking runs on your device, neural networks included</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="win" id="why">
+  <div class="bar"><h2>Why it exists</h2></div>
+  <div class="pane">
+    <p>Milkdrop was the best music visualizer ever shipped, and it never really knew where the beat was. Its presets react to how loud the bass, mids and treble are, so they flinch at loud moments instead of moving with the music. Preset changes come on a timer, often in the middle of a phrase.</p>
+    <p>Pulsedrop keeps every preset exactly as its author wrote it and adds what was missing: a beat clock that predicts the next beat, a director that picks scenes to fit the song, and transitions that land on the downbeat. It also has a skin that looks like 2001.</p>
+  </div>
+</section>
+
+<section class="win" id="hears">
+  <div class="bar"><h2>What it hears</h2></div>
+  <div class="pane cols">
+    <div>
+      <h3>The beat, before it happens</h3>
+      <p>Two small neural networks from JKU Linz, Beat This! and Beat This! Live, find beats and downbeats. A phase-locked clock turns that into a prediction, so the pulse arrives with the kick and not after it.</p>
+      <h3>Meters other than four</h3>
+      <p>Waltzes, 5/4, 7/8 in 2+2+3 or 3+2+2, 9/8, 12/8 shuffles. The beat lights on the display show as many beats as the bar has.</p>
+      <p class="meters">3/4 · 5/4 · 6/8 · 7/8 · 9/8 · 12/8</p>
+      <h3>Verse, chorus, drop</h3>
+      <p>Sections are found bar by bar. A scene stays for a whole phrase, a real change in the music brings a new one, and when a section returns its scene returns with it. Drops get a hard cut.</p>
+      <h3>Scenes that suit the song</h3>
+      <p>Every preset was rendered and measured for motion, brightness, colour and how it responds to a beat. Quiet passages get calm pictures and loud ones get busy pictures.</p>
+    </div>
+    <figure>
+      <div class="shot"><video src="img/demo.mp4" poster="img/demo-poster.jpg" width="432" height="243" autoplay muted loop playsinline preload="none" aria-label="Exported video: a quiet intro pulses on the beat, then the picture cuts hard on the drop"></video></div>
+      <figcaption>Rendered by the exporter from a 128 BPM test track. The intro breathes, the drop gets a hard cut, then every kick lands.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="win" id="sources">
+  <div class="bar"><h2>Plays with what you already use</h2></div>
+  <div class="pane">
+    <p>Pulsedrop is not a music player you have to move into. Keep listening in Spotify, Apple Music, YouTube or anything else, and Pulsedrop listens along.</p>
+    <div class="scroll">
+    <table>
+      <thead><tr><th></th><th>Browser</th><th>macOS app</th><th>Windows app</th></tr></thead>
+      <tbody>
+        <tr><th>Whatever the computer is playing</th><td>Share a tab or screen with audio (Chrome, Edge)</td><td>Direct, on macOS 14.2 or later</td><td>Direct</td></tr>
+        <tr><th>Song title and play controls</th><td>No</td><td>Spotify and Apple Music</td><td>No</td></tr>
+        <tr><th>Microphone or audio interface</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+        <tr><th>Your own files, with a playlist</th><td>Yes</td><td>Yes, remembered</td><td>Yes, remembered</td></tr>
+        <tr><th>Stay on top of other windows</th><td>Picture-in-picture</td><td>Pin, on every Space</td><td>Pin</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <figure>
+      <div class="shot" style="max-width:520px"><img src="img/mini.webp" width="800" height="450" loading="lazy" alt="Pulsedrop as a 400 by 225 pixel mini window with a one-row control bar"></div>
+      <figcaption>Mini mode. Shrink the window, pin it over your editor and keep working.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="win" id="video">
+  <div class="bar"><h2>Turn a song into a video</h2></div>
+  <div class="pane cols">
+    <div>
+      <p>Drop in an audio file and Pulsedrop makes a music video from it. The exporter listens to the whole track first, maps its tempo and sections, gives each section a scene, and renders every frame from the audio at that exact moment.</p>
+      <ul>
+        <li>16:9, 9:16 for Reels and Shorts, or 1:1</li>
+        <li>Up to 4K at 60 frames per second</li>
+        <li>H.264 with AAC or Opus audio</li>
+        <li>Rendered on your machine, in the browser or the app</li>
+      </ul>
+    </div>
+    <figure>
+      <div class="shot"><img src="img/export-800.webp" srcset="img/export-800.webp 800w, img/export.webp 1440w" sizes="(max-width: 760px) 100vw, 500px" width="1440" height="900" loading="lazy" alt="Pulsedrop's video export window after finishing a video: 128 BPM, 2 sections, 2 scenes, 1 hard cut"></div>
+      <figcaption>The export window reports what it found in the song.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="win" id="presets">
+  <div class="bar"><h2>The whole preset library</h2></div>
+  <div class="shot"><img src="img/presets.webp" srcset="img/presets-800.webp 800w, img/presets.webp 1612w" sizes="(max-width: 1080px) 100vw, 1034px" width="1612" height="683" loading="lazy" alt="Twelve Milkdrop presets side by side, by drugsincombat, LuxXx, Flexi, Martin, Fumbling_Foo, Zylot, Eo.S. and Phat, Hexcollie, raron and Geiss"></div>
+  <div class="pane cols">
+    <div>
+      <p>Every preset pack that ships with <a href="https://github.com/jberg/butterchurn">butterchurn</a>, the WebGL implementation of Milkdrop 2, merged and de-duplicated. Search by name or author, mark favourites, ban the ones you dislike, or lock one and let it run.</p>
+      <p>Milkdrop's own controls are here too: the same keys, the same on-screen preset name, and a beat boost slider that goes down to zero for the stock Milkdrop response.</p>
+    </div>
+    <figure>
+      <div class="shot"><img src="img/player-800.webp" srcset="img/player-800.webp 800w, img/player.webp 1440w" sizes="(max-width: 760px) 100vw, 500px" width="1440" height="900" loading="lazy" alt="Pulsedrop's Winamp-style playlist editor and Milkdrop preset list over the visuals"></div>
+      <figcaption>Playlist editor and preset list, Winamp style.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="win" id="get">
+  <div class="bar"><h2>Get Pulsedrop</h2></div>
+  <div class="pane">
+    <div class="scroll">
+    <table>
+      <tbody>
+        <tr><th>Web</th><td><a href="app/">Open Pulsedrop in your browser</a>. Chrome and Edge can capture tab or system audio. Safari and Firefox work with files and the microphone.</td></tr>
+        <tr><th>macOS 13 or later</th><td><a href="https://github.com/junnnnnw00/pulsedrop/releases/latest">Download the .dmg</a> for Apple Silicon and Intel. Listening to system audio needs macOS 14.2.</td></tr>
+        <tr><th>Windows 10 and 11</th><td><a href="https://github.com/junnnnnw00/pulsedrop/releases/latest">Download the installer</a>, or the portable .exe that runs without installing.</td></tr>
+        <tr><th>Offline</th><td><code>Pulsedrop.html</code> on the releases page is the whole web version in one file.</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <details>
+      <summary>First launch on macOS</summary>
+      <p>The app is not notarized by Apple, so macOS blocks it the first time.</p>
+      <ol>
+        <li>Drag Pulsedrop to Applications and open it.</li>
+        <li>Open System Settings, then Privacy &amp; Security, and click Open Anyway.</li>
+        <li>Choose "Sound playing on this Mac" and allow System Audio Recording.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>First launch on Windows</summary>
+      <p>The installer is unsigned, so SmartScreen warns about it.</p>
+      <ol>
+        <li>Click More info, then Run anyway.</li>
+        <li>Choose "Sound playing on this PC". No other setup is needed.</li>
+      </ol>
+    </details>
+  </div>
+</section>
+
+<section class="win" id="faq">
+  <div class="bar"><h2>Questions</h2></div>
+  <div class="pane">
+    <h3>Is Pulsedrop free?</h3>
+    <p>Yes. It is free and open source under the MIT license. There are no accounts, ads or paid tiers.</p>
+    <h3>Does it work with Spotify and Apple Music?</h3>
+    <p>Yes. The desktop apps listen to whatever the computer is playing, so any player works. The Mac app also shows the song title from Spotify or Apple Music and can control playback. In the browser, share a tab or the screen with audio in Chrome or Edge.</p>
+    <h3>Are these the original Milkdrop presets?</h3>
+    <p>Yes. Pulsedrop runs 1,829 presets from the butterchurn collections, written by Geiss, Rovastar, Flexi, Martin, Zylot and many others, exactly as their authors wrote them.</p>
+    <h3>Does my music get uploaded anywhere?</h3>
+    <p>No. All analysis, including the beat-tracking neural networks, runs on your own device. Pulsedrop has no server.</p>
+    <h3>Can I make a music video with it?</h3>
+    <p>Yes. Drop in an audio file and Pulsedrop renders an H.264 video in 16:9, 9:16 or 1:1, up to 4K at 60 frames per second.</p>
+    <h3>How is it different from Winamp's Milkdrop, projectM or butterchurn?</h3>
+    <p>Those react to how loud the bass, mids and treble are and change presets on a timer. Pulsedrop adds a beat tracker that predicts the next beat, estimates the bar length and meter, finds song sections, and uses all of that to choose presets and to time the changes.</p>
+    <h3>How well does it follow unusual music?</h3>
+    <p>Steady music in any common or odd meter works well. Music with no pulse, such as ambient or free-time passages, falls back to reacting to what it hears. Meters that change every bar are averaged out when listening live. The <a href="https://github.com/junnnnnw00/pulsedrop#readme">README</a> has measurements and known limits.</p>
+  </div>
+</section>
+
+<section class="win" id="source">
+  <div class="bar"><h2>For developers</h2></div>
+  <div class="pane">
+    <p>TypeScript, WebGL 2 and WebAssembly on the web; Tauri 2 with about 600 lines of Rust for the desktop apps. The beat models run in a Web Worker through onnxruntime-web. The README explains the beat clock, meter estimation, section detection and the preset director in detail, and the tests run against synthetic and real music.</p>
+    <div class="cta">
+      <a class="btn" href="https://github.com/junnnnnw00/pulsedrop">Source on GitHub</a>
+      <a class="btn" href="https://github.com/junnnnnw00/pulsedrop/issues">Report a problem</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>Pulsedrop {{VERSION}} is MIT licensed. Built on <a href="https://github.com/jberg/butterchurn">butterchurn</a> by Jordan Berg, <a href="https://github.com/CPJKU/beat_this">Beat This!</a> and <a href="https://github.com/CPJKU/beat_this_live">Beat This! Live</a> from the Institute of Computational Perception at JKU Linz, and <a href="https://github.com/Vanilagy/mediabunny">mediabunny</a>. The presets belong to their authors. Milkdrop was created by Ryan Geiss; Winamp is a trademark of its owner. Pulsedrop is not affiliated with either.</p>
+</footer>
+
+</div>
+<script>if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.querySelectorAll('video').forEach(function (v) { v.removeAttribute('autoplay'); v.pause(); v.controls = true; });</script>
+</body>
+</html>
