@@ -60,7 +60,7 @@ test/         synthetic music with known beats, meters and forms; scoring
 | 🟢 | Translate the UI into your language. It's one dictionary. | `src/i18n.ts` |
 | 🟢 | Hand-pick favorite presets for a "best of" pack. | `src/director/library.ts` |
 | 🟡 | **Run `npm run analyze` on music you know and report where it's wrong.** Math rock, shoegaze, jazz, anything with rubato. A track name, the true meter and the output is a great issue. | `src/audio/meter.ts`, `structure.ts` |
-| 🟡 | Bar-by-bar meter changes (7/8 | 4/4 | 7/8 …): the estimator assumes one meter per ~24 s window. | `src/audio/meter.ts` |
+| 🟡 | Bar-by-bar meter changes (7/8, 4/4, 7/8 …): the estimator assumes one meter per ~24 s window. | `src/audio/meter.ts` |
 | 🟡 | Now playing on Windows via `GlobalSystemMediaTransportControlsSessionManager`: Spotify, browsers, anything that shows up in the volume flyout. | `src-tauri/src/lib.rs` |
 | 🟡 | Ship a Linux build: the capture crate already speaks PipeWire/PulseAudio. | `.github/workflows/release.yml` |
 | 🟡 | MIDI / OSC control for VJ sets: next preset, hard cut, beat boost on knobs. | `src/main.ts` |
