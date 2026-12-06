@@ -55,6 +55,9 @@ const EN: Record<string, string> = {
   '플레이리스트': 'Playlist',
   'Milkdrop 프리셋 목록 (L)': 'Milkdrop preset list (L)',
   '설정 (S)': 'Options (S)',
+  '단축키 안내 (?)': 'Keys (?)',
+  '{app}에서 재생 중이지만 이 Mac에서는 소리가 나지 않습니다. 휴대폰이나 스피커 같은 다른 기기로 재생 중이면 Pulsedrop이 들을 수 없습니다.': '{app} is playing, but no sound is coming out of this Mac. If it is playing on another device, such as a phone or a speaker, Pulsedrop cannot hear it.',
+  '이 단축키 안내': 'This list of keys',
   '영상 만들기 (E)': 'Make a video (E)',
   '항상 위에 (A)': 'Always on top (A)',
   '항상 위에': 'Always on top',
@@ -74,7 +77,7 @@ const EN: Record<string, string> = {
   '파일이나 폴더를 창에 끌어다 놓아도 됩니다': 'Or drop files and folders onto the window',
   '음악 파일로 영상 만들기': 'Make a video from a song',
   '곡 구조를 분석해 섹션마다 장면을 고르고 MP4로 저장': 'Reads the song’s structure, picks a scene per section, saves an MP4',
-  'Space 다음 프리셋, H 하드컷, 화면을 누르거나 끌어 보세요. F1 단축키 전체': 'Space next preset, H hard cut. Tap or drag the visuals. F1 for all keys',
+  'Space 다음 프리셋, H 하드컷, 화면을 누르거나 끌어 보세요. ? 단축키 전체': 'Space next preset, H hard cut. Tap or drag the visuals. ? for all keys',
   '이 Mac에서 나오는 소리': 'Sound playing on this Mac',
   '공유 창 없이 바로 연결 (macOS 14.2 이상). 처음 한 번 ‘시스템 오디오 녹음’ 권한을 허용하세요. Apple Music, Spotify 곡 제목도 표시합니다.':
     'Connects directly, no share dialog (macOS 14.2+). Allow “System Audio Recording” once. Shows what Apple Music or Spotify is playing.',

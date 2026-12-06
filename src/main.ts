@@ -126,7 +126,7 @@ function ticker(text: string) {
     tickerEl.textContent = text + sep + text + sep;
     tickerEl.style.setProperty('--shift', `-${w}px`);
     tickerEl.style.setProperty('--steps', String(Math.round(w / 2)));
-    tickerEl.style.setProperty('--dur', `${(w / 30).toFixed(1)}s`);
+    tickerEl.style.setProperty('--dur', `${(w / 30 / 0.75).toFixed(1)}s`); // a quarter of the round is the hold at the start
     tickerEl.classList.add('scroll');
   });
 }
@@ -583,6 +583,8 @@ let np: NowPlaying | null = null;
 let npKey = '';
 let npTimer = 0;
 let wasRemote = false;
+let quietFrom = 0;
+let quietTold = '';
 async function pollNowPlaying() {
   if (!native || !isMacApp || live.kind !== 'display') return;
   try {
@@ -598,6 +600,15 @@ async function pollNowPlaying() {
     const changed = k !== npKey;
     np = cur;
     npKey = k;
+    // the player says it is playing but nothing is heard here: most often it is playing on another device
+    // (Spotify Connect, AirPlay), and then there is nothing to follow
+    if (cur && cur.state === 'playing' && mf.silence) {
+      quietFrom ||= performance.now();
+      if (performance.now() - quietFrom > 10000 && quietTold !== k) {
+        quietTold = k;
+        toast(t('{app}에서 재생 중이지만 이 Mac에서는 소리가 나지 않습니다. 휴대폰이나 스피커 같은 다른 기기로 재생 중이면 Pulsedrop이 들을 수 없습니다.', { app: cur.app === 'Music' ? 'Apple Music' : 'Spotify' }), 8000);
+      }
+    } else quietFrom = 0;
     if (changed) heard.song(cur ? { title: cur.title, artist: cur.artist, duration: cur.duration } : null, cur ? cur.position : NaN);
     else if (cur) heard.position(cur.position, cur.state === 'playing');
     if (changed) {
@@ -971,7 +982,7 @@ function afterAdd(added: Track[]) {
 }
 
 // ================================================================ windows (Winamp-style, draggable)
-const WIN_BTN: Record<string, string> = { playlist: 'bPl', browser: 'bList', settings: 'bSettings', exportDlg: 'bExport', editor: 'bEdit' };
+const WIN_BTN: Record<string, string> = { playlist: 'bPl', browser: 'bList', settings: 'bSettings', exportDlg: 'bExport', editor: 'bEdit', help: 'bHelp' };
 function barRect() {
   const r = $('bar').getBoundingClientRect();
   const seek = $('seekRow');
@@ -1086,6 +1097,8 @@ $('bList').addEventListener('click', () => toggleWin('browser'));
 $('bPl').addEventListener('click', () => toggleWin('playlist'));
 $('bSettings').addEventListener('click', () => toggleWin('settings'));
 $('bExport').addEventListener('click', () => toggleWin('exportDlg'));
+$('bEdit').addEventListener('click', () => toggleWin('editor'));
+$('bHelp').addEventListener('click', () => toggleWin('help'));
 $('bPin').addEventListener('click', () => togglePin());
 $('bFull').addEventListener('click', () => toggleFull());
 

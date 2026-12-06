@@ -65,6 +65,7 @@ test/         synthetic music with known beats, meters and forms; scoring
 | 🟡 | Ship a Linux build: the capture crate already speaks PipeWire/PulseAudio. | `.github/workflows/release.yml` |
 | 🟡 | MIDI / OSC control for VJ sets: next preset, hard cut, beat boost on knobs. | `src/main.ts` |
 | 🔴 | Re-profile presets on real GPUs and add a "visual similarity" term so consecutive scenes contrast on purpose. | `src/profile.ts` |
+| 🔴 | An Android app (Tauri mobile): hear other apps through playback capture, show and control the player through a media session. Nothing is started yet. | `src-tauri/` |
 | 🔴 | A native renderer (wgpu) for the desktop app, so the presets run without a webview. | 🤘 |
 
 Issues and PRs are welcome. If you change the beat tracker, include `npm test` output before and after.

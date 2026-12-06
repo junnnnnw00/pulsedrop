@@ -96,7 +96,8 @@ b { font-weight: 700; }
 .ticker { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
 #tickerText { display: inline-block; }
 #tickerText.scroll { animation: tick var(--dur, 12s) steps(var(--steps, 200)) infinite; }
-@keyframes tick { from { transform: translateX(0); } to { transform: translateX(var(--shift, -50%)); } }
+/* each round starts with the beginning of the text standing still, so it can be read */
+@keyframes tick { 0%, 25% { transform: translateX(0); } 100% { transform: translateX(var(--shift, -50%)); } }
 .tag { font: 10px var(--px-s); flex: none; opacity: 0.85; }
 .tag:empty { display: none; }
 .leds { display: flex; gap: 3px; flex: none; }
