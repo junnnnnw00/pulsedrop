@@ -606,7 +606,7 @@ async function pollNowPlaying() {
       quietFrom ||= performance.now();
       if (performance.now() - quietFrom > 10000 && quietTold !== k) {
         quietTold = k;
-        toast(t('{app}에서 재생 중이지만 이 Mac에서는 소리가 나지 않습니다. 휴대폰이나 스피커 같은 다른 기기로 재생 중이면 Pulsedrop이 들을 수 없습니다.', { app: cur.app === 'Music' ? 'Apple Music' : 'Spotify' }), 8000);
+        toast(t('{app}에서 재생 중인데 Pulsedrop에 소리가 들어오지 않습니다. 휴대폰 같은 다른 기기로 재생 중이거나, 시스템 설정 › 개인정보 보호 및 보안에서 Pulsedrop의 시스템 오디오 녹음 권한이 꺼져 있을 수 있습니다.', { app: cur.app === 'Music' ? 'Apple Music' : 'Spotify' }), 8000);
       }
     } else quietFrom = 0;
     if (changed) heard.song(cur ? { title: cur.title, artist: cur.artist, duration: cur.duration } : null, cur ? cur.position : NaN);
