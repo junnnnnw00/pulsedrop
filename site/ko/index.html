@@ -266,14 +266,14 @@
     <h3>Winamp의 Milkdrop, projectM, butterchurn과 무엇이 다른가요?</h3>
     <p>이들은 저음, 중음, 고음의 크기에 반응하고 프리셋을 타이머로 바꿉니다. Pulsedrop은 다음 박을 예측하는 비트 트래커, 마디 길이와 박자표 추정, 곡 구간 인식을 더해 그 정보로 프리셋을 고르고 바꾸는 시점을 정합니다. <a href="how/">음악을 듣는 방법: 실제 측정 예시와 점수</a>.</p>
     <h3>특이한 음악도 잘 따라가나요?</h3>
-    <p>박이 일정한 음악은 흔한 박자든 변박이든 잘 따라갑니다. 앰비언트나 자유 템포처럼 박이 없는 음악에서는 들리는 소리에 반응하는 방식으로 돌아갑니다. 마디마다 박자가 바뀌는 곡은 실시간으로 들을 때 평균으로 뭉개집니다. 측정 결과와 알려진 한계는 <a href="https://github.com/junnnnnw00/pulsedrop#readme">README</a>에 있습니다.</p>
+    <p>박이 일정한 음악은 흔한 박자든 변박이든 잘 따라갑니다. 앰비언트나 자유 템포처럼 박이 없는 음악에서는 들리는 소리에 반응하는 방식으로 돌아갑니다. 마디마다 박자가 바뀌는 곡은 실시간으로 들을 때 평균으로 뭉개집니다. 측정 결과와 알려진 한계는 <a href="https://github.com/junnnnnw00/pulsedrop/blob/main/docs/how-it-works.md">GitHub의 문서</a>에 있습니다.</p>
   </div>
 </section>
 
 <section class="win" id="source">
   <div class="bar"><h2>개발자에게</h2></div>
   <div class="pane">
-    <p>웹은 TypeScript, WebGL 2, WebAssembly로, 데스크톱 앱은 Tauri 2와 약 750줄의 Rust로 만들었습니다. 비트 모델은 onnxruntime-web으로 Web Worker에서 돕니다. 비트 시계, 박자표 추정, 구간 인식, 프리셋 연출의 원리는 README에 자세히 적어 두었고, 테스트는 합성 음악과 실제 음악으로 돌립니다.</p>
+    <p>웹은 TypeScript, WebGL 2, WebAssembly로, 데스크톱 앱은 Tauri 2와 약 750줄의 Rust로 만들었습니다. 비트 모델은 onnxruntime-web으로 Web Worker에서 돕니다. 비트 시계, 박자표 추정, 구간 인식, 프리셋 연출의 원리는 <a href="https://github.com/junnnnnw00/pulsedrop/blob/main/docs/how-it-works.md">GitHub의 문서</a>에 자세히 적어 두었고, 테스트는 합성 음악과 실제 음악으로 돌립니다.</p>
     <div class="cta">
       <a class="btn" href="https://github.com/junnnnnw00/pulsedrop">GitHub에서 소스 보기</a>
       <a class="btn" href="https://github.com/junnnnnw00/pulsedrop/issues">문제 알리기</a>

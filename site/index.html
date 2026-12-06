@@ -266,14 +266,14 @@
     <h3>How is it different from Winamp's Milkdrop, projectM or butterchurn?</h3>
     <p>Those react to how loud the bass, mids and treble are and change presets on a timer. Pulsedrop adds a beat tracker that predicts the next beat, estimates the bar length and meter, finds song sections, and uses all of that to choose presets and to time the changes. <a href="how/">How it hears a song, with measured examples and scores</a>.</p>
     <h3>How well does it follow unusual music?</h3>
-    <p>Steady music in any common or odd meter works well. Music with no pulse, such as ambient or free-time passages, falls back to reacting to what it hears. Meters that change every bar are averaged out when listening live. The <a href="https://github.com/junnnnnw00/pulsedrop#readme">README</a> has measurements and known limits.</p>
+    <p>Steady music in any common or odd meter works well. Music with no pulse, such as ambient or free-time passages, falls back to reacting to what it hears. Meters that change every bar are averaged out when listening live. The <a href="https://github.com/junnnnnw00/pulsedrop/blob/main/docs/how-it-works.md">write-up on GitHub</a> has measurements and known limits.</p>
   </div>
 </section>
 
 <section class="win" id="source">
   <div class="bar"><h2>For developers</h2></div>
   <div class="pane">
-    <p>TypeScript, WebGL 2 and WebAssembly on the web; Tauri 2 with about 750 lines of Rust for the desktop apps. The beat models run in a Web Worker through onnxruntime-web. The README explains the beat clock, meter estimation, section detection and the preset director in detail, and the tests run against synthetic and real music.</p>
+    <p>TypeScript, WebGL 2 and WebAssembly on the web; Tauri 2 with about 750 lines of Rust for the desktop apps. The beat models run in a Web Worker through onnxruntime-web. <a href="https://github.com/junnnnnw00/pulsedrop/blob/main/docs/how-it-works.md">The write-up on GitHub</a> explains the beat clock, meter estimation, section detection and the preset director in detail, and the tests run against synthetic and real music.</p>
     <div class="cta">
       <a class="btn" href="https://github.com/junnnnnw00/pulsedrop">Source on GitHub</a>
       <a class="btn" href="https://github.com/junnnnnw00/pulsedrop/issues">Report a problem</a>
