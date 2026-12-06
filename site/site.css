@@ -38,7 +38,7 @@ img, video { display: block; max-width: 100%; height: auto; }
 .bar { display: flex; align-items: center; gap: 10px; height: 20px; margin: 3px 3px 0; padding: 0 6px; }
 .bar::before, .bar::after { content: ''; flex: 1; height: 8px; background: repeating-linear-gradient(to bottom, var(--gold) 0 1px, transparent 1px 3px); opacity: 0.75; }
 .bar::before { flex: 0 0 18px; }
-.bar h2, .bar p { margin: 0; font: 11px var(--pixel); letter-spacing: 1.5px; color: var(--gold); white-space: nowrap; text-transform: uppercase; }
+.bar h2, .bar p { margin: 0; font: 11px var(--pixel); letter-spacing: 1.5px; color: var(--gold); white-space: nowrap; text-transform: uppercase; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pane { padding: 22px 26px 26px; }
 .pane > :first-child { margin-top: 0; }
 .pane > :last-child { margin-bottom: 0; }
@@ -96,6 +96,12 @@ footer p { max-width: 80ch; }
   .pane { padding: 18px 16px 20px; }
   .lede { font-size: 16px; }
   .bar h2, .bar p { letter-spacing: 1px; }
+  /* fingers need more room than a pointer */
+  .top { gap: 0 18px; padding: 8px 0; font-size: 14px; }
+  .top a { padding: 9px 0; }
+  .cta .btn { display: block; text-align: center; }
+  table { font-size: 13px; }
+  footer a, .pane p a { overflow-wrap: anywhere; }
 }
 :lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
 

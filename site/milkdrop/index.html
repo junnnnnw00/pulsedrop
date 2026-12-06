@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Milkdrop on Mac, Windows 11 and in the browser: how to run it today</title>
+<meta name="description" content="How to run Milkdrop, the Winamp music visualizer, on a Mac, on Windows 10 and 11, or in a browser with no install, and how to use it with Spotify and Apple Music.">
+<link rel="canonical" href="https://junnnnnw00.github.io/pulsedrop/milkdrop/">
+<link rel="alternate" hreflang="en" href="https://junnnnnw00.github.io/pulsedrop/milkdrop/">
+<link rel="alternate" hreflang="ko" href="https://junnnnnw00.github.io/pulsedrop/ko/milkdrop/">
+<link rel="icon" href="../favicon.ico" sizes="any">
+<meta name="theme-color" content="#14141d">
+<meta property="og:type" content="article">
+<meta property="og:title" content="How to run Milkdrop today: Mac, Windows, browser, Spotify">
+<meta property="og:description" content="Milkdrop shipped with Winamp for Windows. Here is how to run its presets on a Mac, in a browser, and with Spotify or Apple Music.">
+<meta property="og:url" content="https://junnnnnw00.github.io/pulsedrop/milkdrop/">
+<meta property="og:image" content="https://junnnnnw00.github.io/pulsedrop/img/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="../site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    { "@type": "Question", "name": "Can I run Milkdrop on a Mac?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Milkdrop itself was written for Winamp on Windows, but its presets run on a Mac through reimplementations. Pulsedrop is a free Mac app (macOS 13 or later, Apple Silicon and Intel) that runs 1,762 Milkdrop presets and listens to whatever the Mac is playing. projectM is another open-source option." } },
+    { "@type": "Question", "name": "Can I run Milkdrop in a browser without installing anything?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Open Pulsedrop's web version and drop a song on the page. It runs the presets with WebGL through butterchurn, and nothing is uploaded." } },
+    { "@type": "Question", "name": "Does Milkdrop work with Spotify?", "acceptedAnswer": { "@type": "Answer", "text": "Winamp's Milkdrop only visualizes what Winamp plays. Pulsedrop listens to the computer's sound output, so it follows Spotify, Apple Music, YouTube or any other player. On a Mac it also shows the song and controls the player." } },
+    { "@type": "Question", "name": "Does Milkdrop work on Windows 11?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Winamp with Milkdrop 2 still runs on Windows 10 and 11. Pulsedrop is a separate free app for Windows 10 and 11 that runs the same presets with any audio the PC is playing." } },
+    { "@type": "Question", "name": "Where can I get Milkdrop presets?", "acceptedAnswer": { "@type": "Answer", "text": "Pulsedrop includes the preset packs collected for butterchurn. A list of them by author is on the presets page, and each one opens in the browser with a click." } }
+  ]
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <a class="name" href="../"><img src="../img/icon-256.png" width="24" height="24" alt="">PULSEDROP</a>
+  <a href="../app/">Open in browser</a>
+  <a href="../presets/">Presets</a>
+  <a href="../how/">How it listens</a>
+  <a href="https://github.com/junnnnnw00/pulsedrop/releases/latest">Download</a>
+  <a href="../ko/milkdrop/" lang="ko" hreflang="ko">한국어</a>
+</header>
+<main>
+<section class="win">
+  <div class="bar"><p>Guide</p></div>
+  <div class="pane">
+    <h1>How to run Milkdrop today</h1>
+    <p class="lede">Milkdrop is the music visualizer Ryan Geiss wrote for Winamp in 2001. Winamp only ever ran on Windows, so people on a Mac, or people who listen in Spotify, often ask how to get it back. This page goes through the ways that work now.</p>
+    <div class="cta">
+      <a class="btn go" href="../app/">Run Milkdrop presets in your browser</a>
+      <a class="btn" href="https://github.com/junnnnnw00/pulsedrop/releases/latest">Download for macOS or Windows</a>
+    </div>
+  </div>
+  <div class="shot"><img src="../img/presets.webp" srcset="../img/presets-800.webp 800w, ../img/presets.webp 1612w" sizes="(max-width: 1080px) 100vw, 1034px" width="1612" height="683" alt="Twelve Milkdrop presets side by side, by drugsincombat, LuxXx, Flexi, Martin, Fumbling_Foo, Zylot, Eo.S. and Phat, Hexcollie, raron and Geiss"></div>
+</section>
+
+<section class="win" id="browser">
+  <div class="bar"><h2>In a browser, with nothing to install</h2></div>
+  <div class="pane">
+    <p>Open <a href="../app/">the web version of Pulsedrop</a> and drop a song on the page. The presets run on your graphics card through WebGL, using <a href="https://github.com/jberg/butterchurn">butterchurn</a>, Jordan Berg's implementation of Milkdrop 2. The song is not uploaded anywhere.</p>
+    <p>In Chrome and Edge you can also share a tab or the whole screen with its audio, and the visualizer follows whatever is playing there, YouTube included. Safari and Firefox work with files and the microphone.</p>
+  </div>
+</section>
+
+<section class="win" id="mac">
+  <div class="bar"><h2>On a Mac</h2></div>
+  <div class="pane">
+    <p>There has never been a Milkdrop for the Mac from Winamp's makers. What runs on a Mac are programs that read Milkdrop's preset format and draw the same thing.</p>
+    <p><a href="https://github.com/junnnnnw00/pulsedrop/releases/latest">Pulsedrop for macOS</a> is one of them. It is free, runs on Apple Silicon and Intel from macOS 13, and from macOS 14.2 it listens directly to the sound the Mac is playing. No loopback driver is needed. It can sit on top of other windows in a small size while you work.</p>
+    <p>The app is not notarized by Apple yet, so the first launch needs <b>Open Anyway</b> in System Settings, under Privacy &amp; Security.</p>
+  </div>
+</section>
+
+<section class="win" id="spotify">
+  <div class="bar"><h2>With Spotify or Apple Music</h2></div>
+  <div class="pane">
+    <p>Winamp's Milkdrop visualizes what Winamp plays, which is why it does not react to Spotify. A visualizer has to listen to the computer's sound output to follow a streaming app.</p>
+    <p>Pulsedrop's desktop apps do that on macOS and Windows. On a Mac it also reads the song title from Spotify or Apple Music and controls the player: play, skip, seek, volume, shuffle and repeat. It needs no Spotify login. <a href="../#players">What works with each player</a>.</p>
+  </div>
+</section>
+
+<section class="win" id="windows">
+  <div class="bar"><h2>On Windows 10 and 11</h2></div>
+  <div class="pane">
+    <p>Winamp still runs on Windows 10 and 11, and Milkdrop 2 comes with it. That is the original, and it is the right choice if you play your music in Winamp.</p>
+    <p>If your music comes from somewhere else, <a href="https://github.com/junnnnnw00/pulsedrop/releases/latest">Pulsedrop for Windows</a> listens to whatever the PC is playing. There is an installer and a portable .exe.</p>
+  </div>
+</section>
+
+<section class="win" id="beat">
+  <div class="bar"><h2>What Pulsedrop adds to Milkdrop</h2></div>
+  <div class="pane">
+    <p>Milkdrop reacts to how loud the bass, mids and treble are, and it changes presets on a timer. Pulsedrop keeps the presets as they are and adds a beat tracker. It predicts the next beat, counts how many beats the bar has, and changes scenes where the song changes. <a href="../how/">How it hears a song</a>, with figures from real recordings.</p>
+    <p>A beat boost slider sets how much of that is laid over the preset. At zero you get the stock Milkdrop response.</p>
+  </div>
+</section>
+
+<section class="win" id="presets">
+  <div class="bar"><h2>Presets, and making your own</h2></div>
+  <div class="pane">
+    <p>Pulsedrop comes with 1,762 working presets by Geiss, Martin, Flexi, Rovastar, Aderrasi, Unchained and several hundred other authors. <a href="../presets/">The full list by author</a> opens any of them in the browser.</p>
+    <p>The preset editor (press <kbd>D</kbd>) changes a preset while it runs. It takes Milkdrop's own per-frame and per-pixel equations and its warp and composite shaders, so what you know from writing Milkdrop presets still applies.</p>
+  </div>
+</section>
+
+<section class="win" id="others">
+  <div class="bar"><h2>Other ways to run Milkdrop</h2></div>
+  <div class="pane">
+    <div class="scroll">
+    <table>
+      <tbody>
+        <tr><th>Winamp</th><td>The original Milkdrop 2, on Windows. Visualizes what Winamp plays.</td></tr>
+        <tr><th><a href="https://github.com/projectM-visualizer/projectm">projectM</a></th><td>An open-source reimplementation in C++ and OpenGL, used in many players and available on Linux, macOS and Windows.</td></tr>
+        <tr><th><a href="https://github.com/jberg/butterchurn">butterchurn</a></th><td>Milkdrop 2 in WebGL, as a JavaScript library. Pulsedrop is built on it.</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</section>
+</main>
+<footer>
+  <p>Milkdrop was created by Ryan Geiss; Winamp is a trademark of its owner. Pulsedrop is not affiliated with either. The presets belong to their authors. <a href="../">About Pulsedrop</a>.</p>
+</footer>
+</div>
+</body>
+</html>

@@ -2013,6 +2013,12 @@ window.addEventListener('error', (e) => e.message && toast(`Error: ${e.message}`
   applySize();
   placeWin($('start'));
   await director.start(idle);
+  // …/app/?preset=<name> opens on that preset (the preset list on the website links here)
+  const wanted = new URLSearchParams(location.search).get('preset');
+  if (wanted) {
+    const i = lib.info.findIndex((x) => x.name === wanted && !x.broken);
+    if (i >= 0) director.select(i, 0);
+  }
   rafId = requestAnimationFrame(loop);
   (window as any).__pulsedrop = { lib, engine, director, live, S, switchLog, eventLog, get known() { return known; }, heard, editor }; // handy in devtools
 })();
